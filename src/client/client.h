@@ -500,6 +500,14 @@ void CL_Record(const char *name);
 void CL_RegisterConsoleFont(void);
 void CL_SetConsoleScale(float factor);
 
+/* Wolffiles TV - cl_wtvcontrol */
+void CL_WtvControl_Init(void);
+void CL_WtvControl_Frame(void);
+void CL_WtvControl_Shutdown(void);
+void CL_WtvControl_NoteFollow(const char *line);
+qboolean CL_WtvControl_Enabled(void);
+int CL_WtvControl_LastAgentMs(void);
+
 // cl_avi
 
 qboolean CL_OpenAVIForWriting(const char *fileName, qboolean pipe);

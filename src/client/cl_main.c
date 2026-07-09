@@ -2558,6 +2558,8 @@ void CL_Frame(int msec)
 	// let the download system run its loop quick if there are open sockets
 	Com_WebDownloadLoop();
 
+	CL_WtvControl_Frame();  /* Wolffiles TV - service local control channel */
+
 	// send intentions now
 	CL_SendCmd();
 
@@ -3232,6 +3234,8 @@ void CL_Init(void)
 
 	CL_DemoInit();
 
+	CL_WtvControl_Init(); /* Wolffiles TV - registers cvars and opens listen socket */
+
 	CL_InitRef();
 
 	SCR_Init();
@@ -3278,6 +3282,8 @@ void CL_Shutdown(void)
 	{
 		CL_WavStopRecord_f();
 	}
+
+	CL_WtvControl_Shutdown(); /* Wolffiles TV */
 
 	CL_Disconnect(qtrue);
 

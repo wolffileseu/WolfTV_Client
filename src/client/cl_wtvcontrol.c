@@ -1,0 +1,815 @@
+/*
+ * Wolfenstein: Enemy Territory GPL Source Code
+ * Copyright (C) 1999-2010 id Software LLC, a ZeniMax Media company.
+ *
+ * ET: Legacy
+ * Copyright (C) 2012-2024 ET:Legacy team <mail@etlegacy.com>
+ *
+ * This file is part of ET: Legacy - http://www.etlegacy.com
+ *
+ * ET: Legacy is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * ET: Legacy is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with ET: Legacy. If not, see <http://www.gnu.org/licenses/>.
+ *
+ * In addition, Wolfenstein: Enemy Territory GPL Source Code is also
+ * subject to certain additional terms. You should have received a copy
+ * of these additional terms immediately following the terms and conditions
+ * of the GNU General Public License which accompanied the source code.
+ * If not, please request a copy in writing from id Software at the address below.
+ *
+ * id Software LLC, c/o ZeniMax Media Inc., Suite 120, Rockville, Maryland 20850 USA.
+ */
+/**
+ * @file cl_wtvcontrol.c
+ * @brief Wolffiles TV local control channel (single-threaded, non-blocking TCP
+ *        listener bound to 127.0.0.1). A local supervisor agent connects and
+ *        exchanges newline-delimited JSON messages with the engine.
+ *
+ * Wolffiles TV - see docs/PATCHES-WTV.md
+ */
+
+#include "client.h"
+
+#ifdef _WIN32
+#   ifdef __MINGW32__
+#       undef _WIN32_WINNT
+#       define _WIN32_WINNT 0x0501
+#   endif
+#   include <winsock2.h>
+#   include <ws2tcpip.h>
+typedef int socklen_t;
+#   define WTV_SOCKERR      WSAGetLastError()
+#   define WTV_EWOULDBLOCK  WSAEWOULDBLOCK
+#   define WTV_EAGAIN       WSAEWOULDBLOCK
+#else
+#   include <sys/socket.h>
+#   include <netinet/in.h>
+#   include <arpa/inet.h>
+#   include <sys/select.h>
+#   include <sys/types.h>
+#   include <sys/ioctl.h>
+#   include <unistd.h>
+#   include <fcntl.h>
+#   include <errno.h>
+typedef int SOCKET;
+#   define INVALID_SOCKET   -1
+#   define SOCKET_ERROR     -1
+#   define closesocket      close
+#   define WTV_SOCKERR      errno
+#   define WTV_EWOULDBLOCK  EWOULDBLOCK
+#   define WTV_EAGAIN       EAGAIN
+#endif
+
+/* Wolffiles TV */
+
+#define WTV_PROTO_VERSION  1
+#define WTV_VERSION_STR    "wtv-1.0"
+#define WTV_RECV_BUF       2048
+#define WTV_SEND_BUF       4096
+#define WTV_MAX_LINE       1024
+#define WTV_STATUS_MS      5000
+#define WTV_FOLLOW_LEN     64
+
+typedef enum
+{
+	WTV_ST_DISCONNECTED = 0,
+	WTV_ST_CONNECTING,
+	WTV_ST_DOWNLOADING,
+	WTV_ST_LOADING,
+	WTV_ST_ACTIVE
+} wtvClientState_t;
+
+static cvar_t *cl_wtvPort     = NULL;
+static cvar_t *cl_wtvToken    = NULL;
+
+static qboolean wtv_initialized = qfalse;
+
+#ifdef _WIN32
+static qboolean wtv_wsaStarted = qfalse;
+#endif
+
+static SOCKET wtv_listenSock = INVALID_SOCKET;
+static SOCKET wtv_clientSock = INVALID_SOCKET;
+
+static char     wtv_recvBuf[WTV_RECV_BUF];
+static int      wtv_recvLen = 0;
+
+static char     wtv_sendBuf[WTV_SEND_BUF];
+static int      wtv_sendLen = 0;
+
+static qboolean wtv_helloSent = qfalse;
+static qboolean wtv_authorized = qfalse; /* set once agent hello token matches (or no token required) */
+
+static int  wtv_lastStatusMs  = 0;
+static int  wtv_lastConnectMs = 0; /* used by director fallback */
+static wtvClientState_t wtv_lastReportedState = WTV_ST_DISCONNECTED;
+
+static char wtv_following[WTV_FOLLOW_LEN] = { 0 };
+
+/**
+ * @brief Return the last agent connect time (used by the fallback director).
+ */
+int CL_WtvControl_LastAgentMs(void)
+{
+	return wtv_lastConnectMs;
+}
+
+/**
+ * @brief Whether the feature is enabled at all (cvar port > 0).
+ */
+qboolean CL_WtvControl_Enabled(void)
+{
+	return (qboolean)(wtv_initialized && cl_wtvPort && cl_wtvPort->integer > 0);
+}
+
+/*
+================================================================================
+Non-blocking helpers
+================================================================================
+*/
+
+static void WTV_SetNonBlocking(SOCKET s)
+{
+#ifdef _WIN32
+	u_long mode = 1;
+	ioctlsocket(s, FIONBIO, &mode);
+#else
+	int flags = fcntl(s, F_GETFL, 0);
+	if (flags < 0)
+	{
+		flags = 0;
+	}
+	fcntl(s, F_SETFL, flags | O_NONBLOCK);
+#endif
+}
+
+static void WTV_CloseClient(void)
+{
+	if (wtv_clientSock != INVALID_SOCKET)
+	{
+		closesocket(wtv_clientSock);
+		wtv_clientSock = INVALID_SOCKET;
+	}
+	wtv_recvLen        = 0;
+	wtv_sendLen        = 0;
+	wtv_helloSent      = qfalse;
+	wtv_authorized     = qfalse;
+	wtv_lastReportedState = WTV_ST_DISCONNECTED;
+}
+
+static void WTV_CloseListener(void)
+{
+	if (wtv_listenSock != INVALID_SOCKET)
+	{
+		closesocket(wtv_listenSock);
+		wtv_listenSock = INVALID_SOCKET;
+	}
+}
+
+/*
+================================================================================
+JSON output helpers - Com_sprintf / Q_strcat based
+================================================================================
+*/
+
+/**
+ * @brief Append a JSON-escaped string (without surrounding quotes) into dest.
+ */
+static void WTV_JsonEscape(char *dest, size_t destSize, const char *src)
+{
+	size_t len = strlen(dest);
+
+	if (!src)
+	{
+		return;
+	}
+	while (*src && len + 2 < destSize)
+	{
+		unsigned char c = (unsigned char)*src++;
+		switch (c)
+		{
+		case '"':  if (len + 3 < destSize) { dest[len++] = '\\'; dest[len++] = '"'; } break;
+		case '\\': if (len + 3 < destSize) { dest[len++] = '\\'; dest[len++] = '\\'; } break;
+		case '\n': if (len + 3 < destSize) { dest[len++] = '\\'; dest[len++] = 'n'; } break;
+		case '\r': if (len + 3 < destSize) { dest[len++] = '\\'; dest[len++] = 'r'; } break;
+		case '\t': if (len + 3 < destSize) { dest[len++] = '\\'; dest[len++] = 't'; } break;
+		default:
+			if (c < 0x20)
+			{
+				if (len + 7 < destSize)
+				{
+					dest[len++] = '\\';
+					dest[len++] = 'u';
+					dest[len++] = '0';
+					dest[len++] = '0';
+					dest[len++] = "0123456789abcdef"[(c >> 4) & 0xF];
+					dest[len++] = "0123456789abcdef"[c & 0xF];
+				}
+			}
+			else
+			{
+				dest[len++] = (char)c;
+			}
+			break;
+		}
+	}
+	dest[len] = '\0';
+}
+
+/*
+================================================================================
+Send queue
+================================================================================
+*/
+
+/**
+ * @brief Enqueue a single JSON line (adds trailing '\n'). Drops silently if no
+ *        agent connected or buffer would overflow.
+ */
+static void WTV_QueueLine(const char *line)
+{
+	int len;
+
+	if (wtv_clientSock == INVALID_SOCKET || !line)
+	{
+		return;
+	}
+	len = (int)strlen(line);
+	if (len <= 0)
+	{
+		return;
+	}
+	if (wtv_sendLen + len + 1 >= WTV_SEND_BUF)
+	{
+		/* buffer full - drop rather than block */
+		return;
+	}
+	Com_Memcpy(wtv_sendBuf + wtv_sendLen, line, len);
+	wtv_sendLen += len;
+	wtv_sendBuf[wtv_sendLen++] = '\n';
+}
+
+/**
+ * @brief Attempt to flush queued bytes. Non-blocking. Closes the client on
+ *        fatal error.
+ */
+static void WTV_TryFlush(void)
+{
+	int sent;
+
+	if (wtv_clientSock == INVALID_SOCKET || wtv_sendLen <= 0)
+	{
+		return;
+	}
+	sent = (int)send(wtv_clientSock, wtv_sendBuf, wtv_sendLen, 0);
+	if (sent > 0)
+	{
+		if (sent < wtv_sendLen)
+		{
+			memmove(wtv_sendBuf, wtv_sendBuf + sent, wtv_sendLen - sent);
+		}
+		wtv_sendLen -= sent;
+	}
+	else if (sent == SOCKET_ERROR)
+	{
+		int err = WTV_SOCKERR;
+		if (err != WTV_EWOULDBLOCK && err != WTV_EAGAIN)
+		{
+			Com_DPrintf("WTV: send error %d, closing client\n", err);
+			WTV_CloseClient();
+		}
+	}
+}
+
+/*
+================================================================================
+Public event helpers
+================================================================================
+*/
+
+/**
+ * @brief Emit the hello event to a freshly connected agent.
+ */
+static void WTV_SendHello(void)
+{
+	char line[256];
+
+	Com_sprintf(line, sizeof(line),
+	            "{\"ev\":\"hello\",\"proto\":%d,\"version\":\"%s\",\"caps\":[\"exec\",\"status\"]}",
+	            WTV_PROTO_VERSION, WTV_VERSION_STR);
+	WTV_QueueLine(line);
+	wtv_helloSent = qtrue;
+}
+
+/*
+================================================================================
+Minimal JSON extraction - pulls the string value of two known keys ("cmd",
+"line", "token") out of a single JSON object. Unknown keys are ignored.
+================================================================================
+*/
+
+static const char *WTV_SkipWs(const char *p)
+{
+	while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')
+	{
+		p++;
+	}
+	return p;
+}
+
+/**
+ * @brief Copy a JSON string starting at *p (which must point at the opening
+ *        quote) into dest, honouring common escapes. Returns the position after
+ *        the closing quote, or NULL on parse error.
+ */
+static const char *WTV_ParseString(const char *p, char *dest, size_t destSize)
+{
+	size_t o = 0;
+
+	if (*p != '"')
+	{
+		return NULL;
+	}
+	p++;
+	while (*p && *p != '"')
+	{
+		char c = *p++;
+		if (c == '\\' && *p)
+		{
+			char esc = *p++;
+			switch (esc)
+			{
+			case '"':  c = '"'; break;
+			case '\\': c = '\\'; break;
+			case '/':  c = '/'; break;
+			case 'n':  c = '\n'; break;
+			case 'r':  c = '\r'; break;
+			case 't':  c = '\t'; break;
+			case 'b':  c = '\b'; break;
+			case 'f':  c = '\f'; break;
+			case 'u':
+				if (p[0] && p[1] && p[2] && p[3])
+				{
+					p += 4;
+				}
+				c = '?';
+				break;
+			default: c = esc; break;
+			}
+		}
+		if (o + 1 < destSize)
+		{
+			dest[o++] = c;
+		}
+	}
+	if (*p != '"')
+	{
+		return NULL;
+	}
+	if (o < destSize)
+	{
+		dest[o] = '\0';
+	}
+	else
+	{
+		dest[destSize - 1] = '\0';
+	}
+	return p + 1;
+}
+
+/**
+ * @brief Extract the string value of the given key from a JSON object.
+ * @return qtrue if found, qfalse otherwise.
+ */
+static qboolean WTV_ExtractKey(const char *json, const char *key, char *dest, size_t destSize)
+{
+	const char *p = json;
+	size_t      keyLen = strlen(key);
+
+	dest[0] = '\0';
+	while (*p)
+	{
+		if (*p == '"')
+		{
+			const char *end = p + 1;
+			while (*end && *end != '"')
+			{
+				if (*end == '\\' && end[1])
+				{
+					end += 2;
+				}
+				else
+				{
+					end++;
+				}
+			}
+			if (*end == '"' && (size_t)(end - (p + 1)) == keyLen && !Q_strncmp(p + 1, key, keyLen))
+			{
+				const char *q = WTV_SkipWs(end + 1);
+				if (*q != ':')
+				{
+					return qfalse;
+				}
+				q = WTV_SkipWs(q + 1);
+				if (*q != '"')
+				{
+					return qfalse;
+				}
+				return (qboolean)(WTV_ParseString(q, dest, destSize) != NULL);
+			}
+			p = end;
+			if (*p)
+			{
+				p++;
+			}
+		}
+		else
+		{
+			p++;
+		}
+	}
+	return qfalse;
+}
+
+/*
+================================================================================
+Follow tracking
+================================================================================
+*/
+
+/**
+ * @brief Parse a console line and, if it is a "follow ..." command, remember
+ *        the followed name so it can be reported in status events.
+ */
+void CL_WtvControl_NoteFollow(const char *line)
+{
+	const char *p;
+	size_t      o = 0;
+
+	if (!line)
+	{
+		return;
+	}
+	while (*line == ' ' || *line == '\t')
+	{
+		line++;
+	}
+	if (Q_strncmp(line, "follow ", 7) != 0 && Q_strncmp(line, "follow\t", 7) != 0)
+	{
+		return;
+	}
+	p = line + 7;
+	while (*p == ' ' || *p == '\t')
+	{
+		p++;
+	}
+	if (*p == '"')
+	{
+		p++;
+		while (*p && *p != '"' && o + 1 < sizeof(wtv_following))
+		{
+			wtv_following[o++] = *p++;
+		}
+	}
+	else
+	{
+		while (*p && *p != ' ' && *p != '\t' && *p != '\n' && *p != '\r' && o + 1 < sizeof(wtv_following))
+		{
+			wtv_following[o++] = *p++;
+		}
+	}
+	wtv_following[o] = '\0';
+}
+
+/*
+================================================================================
+Command dispatch
+================================================================================
+*/
+
+static void WTV_HandleCommand(const char *json)
+{
+	char cmd[32];
+
+	if (!WTV_ExtractKey(json, "cmd", cmd, sizeof(cmd)))
+	{
+		return; /* unknown / malformed - ignore silently */
+	}
+
+	if (!Q_stricmp(cmd, "hello"))
+	{
+		if (cl_wtvToken && cl_wtvToken->string[0] != '\0')
+		{
+			char token[128];
+			if (WTV_ExtractKey(json, "token", token, sizeof(token))
+			    && !strcmp(token, cl_wtvToken->string))
+			{
+				wtv_authorized = qtrue;
+			}
+			else
+			{
+				wtv_authorized = qfalse;
+				Com_DPrintf("WTV: agent hello without valid token\n");
+			}
+		}
+		else
+		{
+			wtv_authorized = qtrue;
+		}
+		return; /* per protocol: no reply beyond the initial server hello */
+	}
+
+	if (!Q_stricmp(cmd, "exec"))
+	{
+		char line[WTV_MAX_LINE];
+		if (!wtv_authorized)
+		{
+			Com_DPrintf("WTV: exec rejected - agent not authorized\n");
+			return;
+		}
+		if (!WTV_ExtractKey(json, "line", line, sizeof(line)))
+		{
+			return;
+		}
+		if (line[0] == '\0')
+		{
+			return;
+		}
+		CL_WtvControl_NoteFollow(line);
+		Cbuf_AddText(line);
+		Cbuf_AddText("\n");
+		return;
+	}
+
+	/* unknown cmd: ignore silently for forward compat */
+}
+
+/*
+================================================================================
+Receive path - line buffered, drops oversize lines
+================================================================================
+*/
+
+static void WTV_ProcessRecvBuffer(void)
+{
+	int start = 0;
+	int i;
+
+	for (i = 0; i < wtv_recvLen; i++)
+	{
+		if (wtv_recvBuf[i] == '\n')
+		{
+			int   lineLen = i - start;
+			char *line;
+
+			if (lineLen > 0 && wtv_recvBuf[i - 1] == '\r')
+			{
+				lineLen--;
+			}
+			line               = wtv_recvBuf + start;
+			line[lineLen]      = '\0';
+			if (lineLen > 0 && lineLen < WTV_MAX_LINE)
+			{
+				WTV_HandleCommand(line);
+			}
+			else if (lineLen >= WTV_MAX_LINE)
+			{
+				Com_DPrintf("WTV: dropping oversize line (%d bytes)\n", lineLen);
+			}
+			start = i + 1;
+		}
+	}
+	if (start > 0)
+	{
+		if (start < wtv_recvLen)
+		{
+			memmove(wtv_recvBuf, wtv_recvBuf + start, wtv_recvLen - start);
+		}
+		wtv_recvLen -= start;
+	}
+	if (wtv_recvLen >= WTV_RECV_BUF - 1)
+	{
+		/* runaway garbage without newline - drop the buffer to recover */
+		Com_DPrintf("WTV: receive buffer overflow, resetting\n");
+		wtv_recvLen = 0;
+	}
+}
+
+static void WTV_TryRecv(void)
+{
+	int r;
+
+	if (wtv_clientSock == INVALID_SOCKET)
+	{
+		return;
+	}
+	r = (int)recv(wtv_clientSock, wtv_recvBuf + wtv_recvLen, WTV_RECV_BUF - 1 - wtv_recvLen, 0);
+	if (r > 0)
+	{
+		wtv_recvLen += r;
+		WTV_ProcessRecvBuffer();
+	}
+	else if (r == 0)
+	{
+		/* peer closed */
+		WTV_CloseClient();
+	}
+	else
+	{
+		int err = WTV_SOCKERR;
+		if (err != WTV_EWOULDBLOCK && err != WTV_EAGAIN)
+		{
+			Com_DPrintf("WTV: recv error %d, closing client\n", err);
+			WTV_CloseClient();
+		}
+	}
+}
+
+/*
+================================================================================
+Accept
+================================================================================
+*/
+
+static void WTV_TryAccept(void)
+{
+	struct sockaddr_in from;
+	socklen_t          fromLen = sizeof(from);
+	SOCKET             s;
+
+	if (wtv_listenSock == INVALID_SOCKET)
+	{
+		return;
+	}
+	s = accept(wtv_listenSock, (struct sockaddr *)&from, &fromLen);
+	if (s == INVALID_SOCKET)
+	{
+		return;
+	}
+
+	/* localhost-only extra defence in depth (listen socket is already bound to
+	 * 127.0.0.1; this catches any exotic IP alias trickery). */
+	if (from.sin_family == AF_INET
+	    && from.sin_addr.s_addr != htonl(INADDR_LOOPBACK))
+	{
+		Com_DPrintf("WTV: refusing non-localhost connection\n");
+		closesocket(s);
+		return;
+	}
+
+	WTV_SetNonBlocking(s);
+
+	if (wtv_clientSock != INVALID_SOCKET)
+	{
+		/* replace prior agent */
+		WTV_CloseClient();
+	}
+	wtv_clientSock       = s;
+	wtv_recvLen          = 0;
+	wtv_sendLen          = 0;
+	wtv_helloSent        = qfalse;
+	wtv_authorized       = (qboolean)(!cl_wtvToken || cl_wtvToken->string[0] == '\0');
+	wtv_lastConnectMs    = Com_Milliseconds();
+	wtv_lastReportedState = WTV_ST_DISCONNECTED;
+
+	WTV_SendHello();
+	Com_Printf("WTV: agent connected\n");
+}
+
+/*
+================================================================================
+Init / shutdown / frame
+================================================================================
+*/
+
+static qboolean WTV_OpenListener(int port)
+{
+	struct sockaddr_in addr;
+	int                one = 1;
+
+	wtv_listenSock = socket(AF_INET, SOCK_STREAM, 0);
+	if (wtv_listenSock == INVALID_SOCKET)
+	{
+		Com_Printf(S_COLOR_YELLOW "WTV: socket() failed: %d\n", WTV_SOCKERR);
+		return qfalse;
+	}
+
+	setsockopt(wtv_listenSock, SOL_SOCKET, SO_REUSEADDR, (const char *)&one, sizeof(one));
+
+	Com_Memset(&addr, 0, sizeof(addr));
+	addr.sin_family      = AF_INET;
+	addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK); /* strictly 127.0.0.1 */
+	addr.sin_port        = htons((unsigned short)port);
+
+	if (bind(wtv_listenSock, (struct sockaddr *)&addr, sizeof(addr)) == SOCKET_ERROR)
+	{
+		Com_Printf(S_COLOR_YELLOW "WTV: bind(127.0.0.1:%d) failed: %d\n", port, WTV_SOCKERR);
+		WTV_CloseListener();
+		return qfalse;
+	}
+	if (listen(wtv_listenSock, 1) == SOCKET_ERROR)
+	{
+		Com_Printf(S_COLOR_YELLOW "WTV: listen() failed: %d\n", WTV_SOCKERR);
+		WTV_CloseListener();
+		return qfalse;
+	}
+	WTV_SetNonBlocking(wtv_listenSock);
+	Com_Printf("WTV: control channel listening on 127.0.0.1:%d\n", port);
+	return qtrue;
+}
+
+/**
+ * @brief Register cvars and, if a port is configured, open the listener.
+ *        Must be called once during CL_Init, before CL_InitRef so that
+ *        cl_wtvTitle is available to the window-title path.
+ */
+void CL_WtvControl_Init(void)
+{
+	if (wtv_initialized)
+	{
+		return;
+	}
+	wtv_initialized = qtrue;
+
+	cl_wtvPort  = Cvar_Get("cl_wtvPort",  "0",  CVAR_INIT);
+	cl_wtvToken = Cvar_Get("cl_wtvToken", "",   CVAR_INIT);
+	Cvar_Get("cl_wtvTitle", "", CVAR_INIT); /* consumed by sdl_glimp.c */
+
+	if (cl_wtvPort->integer <= 0 || cl_wtvPort->integer > 65535)
+	{
+		return; /* feature disabled, strict no-op for normal players */
+	}
+
+#ifdef _WIN32
+	if (!wtv_wsaStarted)
+	{
+		WSADATA wsa;
+		if (WSAStartup(MAKEWORD(2, 2), &wsa) == 0)
+		{
+			wtv_wsaStarted = qtrue;
+		}
+		else
+		{
+			Com_Printf(S_COLOR_YELLOW "WTV: WSAStartup failed\n");
+			return;
+		}
+	}
+#endif
+
+	WTV_OpenListener(cl_wtvPort->integer);
+}
+
+/**
+ * @brief Close socket(s), free winsock. Idempotent.
+ */
+void CL_WtvControl_Shutdown(void)
+{
+	if (!wtv_initialized)
+	{
+		return;
+	}
+	WTV_CloseClient();
+	WTV_CloseListener();
+#ifdef _WIN32
+	if (wtv_wsaStarted)
+	{
+		WSACleanup();
+		wtv_wsaStarted = qfalse;
+	}
+#endif
+	wtv_initialized = qfalse;
+}
+
+/**
+ * @brief Per-frame pump - accept, recv, dispatch, send, periodic status.
+ */
+void CL_WtvControl_Frame(void)
+{
+	if (!wtv_initialized || wtv_listenSock == INVALID_SOCKET)
+	{
+		return;
+	}
+
+	WTV_TryAccept();
+
+	if (wtv_clientSock != INVALID_SOCKET)
+	{
+		WTV_TryRecv();
+	}
+
+	/* status events + flush are wired in the next commit */
+
+	if (wtv_clientSock != INVALID_SOCKET)
+	{
+		WTV_TryFlush();
+	}
+}
