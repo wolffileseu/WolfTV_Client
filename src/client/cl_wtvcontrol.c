@@ -132,6 +132,14 @@ int CL_WtvControl_LastAgentMs(void)
 }
 
 /**
+ * @brief Whether an agent is currently connected.
+ */
+qboolean CL_WtvControl_AgentConnected(void)
+{
+	return (qboolean)(wtv_clientSock != INVALID_SOCKET);
+}
+
+/**
  * @brief Whether the feature is enabled at all (cvar port > 0).
  */
 qboolean CL_WtvControl_Enabled(void)

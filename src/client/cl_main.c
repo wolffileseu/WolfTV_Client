@@ -2565,6 +2565,7 @@ void CL_Frame(int msec)
 	Com_WebDownloadLoop();
 
 	CL_WtvControl_Frame();  /* Wolffiles TV - service local control channel */
+	CL_WtvDirector_Frame(); /* Wolffiles TV - fallback director */
 
 	// send intentions now
 	CL_SendCmd();

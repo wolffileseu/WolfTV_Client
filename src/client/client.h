@@ -506,9 +506,13 @@ void CL_WtvControl_Frame(void);
 void CL_WtvControl_Shutdown(void);
 void CL_WtvControl_NoteFollow(const char *line);
 qboolean CL_WtvControl_Enabled(void);
+qboolean CL_WtvControl_AgentConnected(void);
 int CL_WtvControl_LastAgentMs(void);
 void CL_WtvControl_OnMapChange(const char *mapname);
 void CL_WtvControl_OnDisconnect(const char *reason);
+
+/* Wolffiles TV - cl_wtvdirector */
+void CL_WtvDirector_Frame(void);
 
 // cl_avi
 
