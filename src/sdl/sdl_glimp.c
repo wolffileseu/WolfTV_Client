@@ -982,7 +982,13 @@ static int GLimp_SetMode(glconfig_t *glConfig, int mode, qboolean fullscreen, qb
 			SDL_GL_SetAttribute(SDL_GL_ACCELERATED_VISUAL, 1);
 		}
 
-		main_window = SDL_CreateWindow(GlobalGameTitle, x, y, glConfig->vidWidth, glConfig->vidHeight, flags | SDL_WINDOW_SHOWN);
+		{
+			/* Wolffiles TV - allow overriding the window title via cl_wtvTitle
+			 * so multiple concurrent instances can be captured distinctly. */
+			const char *wtvTitle = Cvar_VariableString("cl_wtvTitle");
+			const char *title    = (wtvTitle && wtvTitle[0]) ? wtvTitle : GlobalGameTitle;
+			main_window = SDL_CreateWindow(title, x, y, glConfig->vidWidth, glConfig->vidHeight, flags | SDL_WINDOW_SHOWN);
+		}
 
 		if (!main_window)
 		{
