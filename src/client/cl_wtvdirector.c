@@ -91,6 +91,13 @@ static qboolean WTV_DirectorAllowed(void)
 {
 	int now;
 
+	/* The whole WTV feature (and therefore the director) is opt-in via
+	 * cl_wtvPort > 0. Without that, this must be a strict no-op so normal
+	 * players are not auto-spectated. */
+	if (!CL_WtvControl_Enabled())
+	{
+		return qfalse;
+	}
 	if (!cl_wtvFallback || cl_wtvFallback->integer == 0)
 	{
 		return qfalse;
