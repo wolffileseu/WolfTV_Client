@@ -553,6 +553,12 @@ void CL_Disconnect(qboolean showMainMenu)
 		return;
 	}
 
+	/* Wolffiles TV - notify agent (best-effort; empty reason when unknown) */
+	if (cls.state != CA_DISCONNECTED)
+	{
+		CL_WtvControl_OnDisconnect("");
+	}
+
 	// shutting down the client so enter full screen ui mode
 	Cvar_Set("r_uiFullScreen", "1");
 

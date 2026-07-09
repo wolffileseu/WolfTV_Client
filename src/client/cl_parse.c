@@ -844,6 +844,13 @@ void CL_ParseGamestate(msg_t *msg)
 
 	// make sure the game starts
 	Cvar_Set("cl_paused", "0");
+
+	/* Wolffiles TV - notify agent about the new map */
+	{
+		const char *info    = cl.gameState.stringData + cl.gameState.stringOffsets[CS_SERVERINFO];
+		const char *mapname = Info_ValueForKey(info, "mapname");
+		CL_WtvControl_OnMapChange(mapname);
+	}
 }
 
 //=====================================================================
@@ -1075,10 +1082,14 @@ void CL_ParseCommandString(msg_t *msg)
 		{
 			if (Cmd_Argc() >= 2)
 			{
+				/* Wolffiles TV */
+				CL_WtvControl_OnDisconnect(va("Server Disconnected - %s", Cmd_Argv(1)));
 				Com_Error(ERR_SERVERDISCONNECT, "Server Disconnected - %s", Cmd_Argv(1));
 			}
 			else
 			{
+				/* Wolffiles TV */
+				CL_WtvControl_OnDisconnect("Server disconnected");
 				Com_Error(ERR_SERVERDISCONNECT, "Server disconnected");
 			}
 		}

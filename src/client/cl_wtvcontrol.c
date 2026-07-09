@@ -112,8 +112,16 @@ static qboolean wtv_authorized = qfalse; /* set once agent hello token matches (
 static int  wtv_lastStatusMs  = 0;
 static int  wtv_lastConnectMs = 0; /* used by director fallback */
 static wtvClientState_t wtv_lastReportedState = WTV_ST_DISCONNECTED;
+static char wtv_lastReportedFile[MAX_QPATH] = { 0 };
+static int  wtv_lastReportedPercent = -1;
 
 static char wtv_following[WTV_FOLLOW_LEN] = { 0 };
+
+/* Rolling FPS average from cls.realFrametime */
+#define WTV_FPS_SAMPLES 32
+static int wtv_fpsSamples[WTV_FPS_SAMPLES];
+static int wtv_fpsIdx  = 0;
+static int wtv_fpsFill = 0;
 
 /**
  * @brief Return the last agent connect time (used by the fallback director).
@@ -492,6 +500,220 @@ void CL_WtvControl_NoteFollow(const char *line)
 
 /*
 ================================================================================
+State / status
+================================================================================
+*/
+
+static const char *wtv_stateNames[] =
+{
+	"disconnected",
+	"connecting",
+	"downloading",
+	"loading",
+	"active"
+};
+
+static wtvClientState_t WTV_DeriveState(void)
+{
+	const char *dl;
+
+	dl = Cvar_VariableString("cl_downloadName");
+	if (dl && dl[0] != '\0')
+	{
+		return WTV_ST_DOWNLOADING;
+	}
+
+	switch (cls.state)
+	{
+	case CA_DISCONNECTED:
+	case CA_UNINITIALIZED:
+	case CA_AUTHORIZING:
+		return WTV_ST_DISCONNECTED;
+	case CA_CONNECTING:
+	case CA_CHALLENGING:
+	case CA_CONNECTED:
+		return WTV_ST_CONNECTING;
+	case CA_LOADING:
+	case CA_PRIMED:
+		return WTV_ST_LOADING;
+	case CA_ACTIVE:
+		return WTV_ST_ACTIVE;
+	default:
+		return WTV_ST_DISCONNECTED;
+	}
+}
+
+static void WTV_CurrentMap(char *dest, size_t destSize)
+{
+	const char *info;
+	const char *map;
+
+	dest[0] = '\0';
+	if (cls.state < CA_CONNECTED)
+	{
+		return;
+	}
+	info = cl.gameState.stringData + cl.gameState.stringOffsets[CS_SERVERINFO];
+	map  = Info_ValueForKey(info, "mapname");
+	if (map && map[0])
+	{
+		Q_strncpyz(dest, map, destSize);
+	}
+}
+
+static void WTV_CurrentServer(char *dest, size_t destSize)
+{
+	dest[0] = '\0';
+	if (cls.servername[0])
+	{
+		Q_strncpyz(dest, cls.servername, destSize);
+	}
+	else if (clc.serverAddress.type != NA_BAD && clc.serverAddress.type != NA_BOT)
+	{
+		Q_strncpyz(dest, NET_AdrToString(&clc.serverAddress), destSize);
+	}
+}
+
+static int WTV_CurrentFps(void)
+{
+	int i, total = 0, count = wtv_fpsFill;
+
+	if (count <= 0)
+	{
+		return 0;
+	}
+	for (i = 0; i < count; i++)
+	{
+		total += wtv_fpsSamples[i];
+	}
+	if (total <= 0)
+	{
+		return 0;
+	}
+	return (1000 * count) / total;
+}
+
+static int WTV_DownloadPercent(void)
+{
+	if (cls.download.downloadSize <= 0)
+	{
+		return 0;
+	}
+	return (int)(((double)cls.download.downloadCount * 100.0) / (double)cls.download.downloadSize);
+}
+
+static void WTV_BuildStatusLine(char *out, size_t outSize)
+{
+	char server[MAX_STRING_CHARS];
+	char map[MAX_QPATH];
+	char serverEsc[MAX_STRING_CHARS];
+	char mapEsc[MAX_QPATH];
+	char followEsc[WTV_FOLLOW_LEN * 2 + 4];
+	wtvClientState_t st = WTV_DeriveState();
+	int  fps    = WTV_CurrentFps();
+	int  percent = 0;
+
+	WTV_CurrentServer(server, sizeof(server));
+	WTV_CurrentMap(map, sizeof(map));
+
+	serverEsc[0] = '\0';
+	mapEsc[0]    = '\0';
+	followEsc[0] = '\0';
+	WTV_JsonEscape(serverEsc, sizeof(serverEsc), server);
+	WTV_JsonEscape(mapEsc, sizeof(mapEsc), map);
+	WTV_JsonEscape(followEsc, sizeof(followEsc), wtv_following);
+
+	if (st == WTV_ST_DOWNLOADING)
+	{
+		char file[MAX_OSPATH];
+		char fileEsc[MAX_OSPATH * 2 + 4];
+
+		Q_strncpyz(file, Cvar_VariableString("cl_downloadName"), sizeof(file));
+		fileEsc[0] = '\0';
+		WTV_JsonEscape(fileEsc, sizeof(fileEsc), file);
+		percent = WTV_DownloadPercent();
+		Com_sprintf(out, outSize,
+		            "{\"ev\":\"status\",\"state\":\"%s\",\"server\":\"%s\",\"map\":\"%s\","
+		            "\"following\":\"%s\",\"fps\":%d,\"percent\":%d,\"file\":\"%s\"}",
+		            wtv_stateNames[st], serverEsc, mapEsc, followEsc, fps, percent, fileEsc);
+	}
+	else
+	{
+		Com_sprintf(out, outSize,
+		            "{\"ev\":\"status\",\"state\":\"%s\",\"server\":\"%s\",\"map\":\"%s\","
+		            "\"following\":\"%s\",\"fps\":%d,\"percent\":%d}",
+		            wtv_stateNames[st], serverEsc, mapEsc, followEsc, fps, percent);
+	}
+}
+
+static void WTV_SendStatus(void)
+{
+	char line[1024];
+
+	if (wtv_clientSock == INVALID_SOCKET)
+	{
+		return;
+	}
+	WTV_BuildStatusLine(line, sizeof(line));
+	WTV_QueueLine(line);
+	wtv_lastStatusMs      = Com_Milliseconds();
+	wtv_lastReportedState = WTV_DeriveState();
+	Q_strncpyz(wtv_lastReportedFile, Cvar_VariableString("cl_downloadName"), sizeof(wtv_lastReportedFile));
+	wtv_lastReportedPercent = WTV_DownloadPercent();
+}
+
+/**
+ * @brief Called from CL_ParseGamestate whenever a new gamestate lands.
+ */
+void CL_WtvControl_OnMapChange(const char *mapname)
+{
+	char line[256];
+	char mapEsc[MAX_QPATH];
+
+	/* clear per-map follow state - new gamestate means new session/player pool */
+	wtv_following[0] = '\0';
+
+	if (wtv_clientSock == INVALID_SOCKET)
+	{
+		return;
+	}
+	mapEsc[0] = '\0';
+	WTV_JsonEscape(mapEsc, sizeof(mapEsc), mapname ? mapname : "");
+	Com_sprintf(line, sizeof(line), "{\"ev\":\"mapchange\",\"map\":\"%s\"}", mapEsc);
+	WTV_QueueLine(line);
+	WTV_SendStatus();
+}
+
+/**
+ * @brief Called from CL_Disconnect and the server-disconnect path.
+ */
+void CL_WtvControl_OnDisconnect(const char *reason)
+{
+	char line[512];
+	char reasonEsc[256];
+
+	wtv_following[0] = '\0';
+
+	if (wtv_clientSock == INVALID_SOCKET)
+	{
+		return;
+	}
+	reasonEsc[0] = '\0';
+	if (reason && reason[0])
+	{
+		WTV_JsonEscape(reasonEsc, sizeof(reasonEsc), reason);
+		Com_sprintf(line, sizeof(line), "{\"ev\":\"disconnect\",\"reason\":\"%s\"}", reasonEsc);
+	}
+	else
+	{
+		Q_strncpyz(line, "{\"ev\":\"disconnect\",\"reason\":\"\"}", sizeof(line));
+	}
+	WTV_QueueLine(line);
+	WTV_SendStatus();
+}
+
+/*
+================================================================================
 Command dispatch
 ================================================================================
 */
@@ -789,6 +1011,18 @@ void CL_WtvControl_Shutdown(void)
 	wtv_initialized = qfalse;
 }
 
+static void WTV_SampleFps(void)
+{
+	int msec = cls.realFrametime > 0 ? cls.realFrametime : 1;
+
+	wtv_fpsSamples[wtv_fpsIdx] = msec;
+	wtv_fpsIdx = (wtv_fpsIdx + 1) % WTV_FPS_SAMPLES;
+	if (wtv_fpsFill < WTV_FPS_SAMPLES)
+	{
+		wtv_fpsFill++;
+	}
+}
+
 /**
  * @brief Per-frame pump - accept, recv, dispatch, send, periodic status.
  */
@@ -799,17 +1033,47 @@ void CL_WtvControl_Frame(void)
 		return;
 	}
 
+	WTV_SampleFps();
+
 	WTV_TryAccept();
 
 	if (wtv_clientSock != INVALID_SOCKET)
 	{
+		int now = Com_Milliseconds();
+
 		WTV_TryRecv();
-	}
 
-	/* status events + flush are wired in the next commit */
+		/* first status right after hello */
+		if (wtv_helloSent && wtv_lastStatusMs == 0)
+		{
+			WTV_SendStatus();
+		}
+		else
+		{
+			wtvClientState_t curState = WTV_DeriveState();
+			int              percent  = WTV_DownloadPercent();
+			const char      *curFile  = Cvar_VariableString("cl_downloadName");
+			qboolean         changed  = qfalse;
 
-	if (wtv_clientSock != INVALID_SOCKET)
-	{
+			if (curState != wtv_lastReportedState)
+			{
+				changed = qtrue;
+			}
+			else if (curState == WTV_ST_DOWNLOADING)
+			{
+				if (strcmp(curFile ? curFile : "", wtv_lastReportedFile) != 0
+				    || percent != wtv_lastReportedPercent)
+				{
+					changed = qtrue;
+				}
+			}
+
+			if (changed || (now - wtv_lastStatusMs) >= WTV_STATUS_MS)
+			{
+				WTV_SendStatus();
+			}
+		}
+
 		WTV_TryFlush();
 	}
 }

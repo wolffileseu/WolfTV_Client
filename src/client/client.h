@@ -507,6 +507,8 @@ void CL_WtvControl_Shutdown(void);
 void CL_WtvControl_NoteFollow(const char *line);
 qboolean CL_WtvControl_Enabled(void);
 int CL_WtvControl_LastAgentMs(void);
+void CL_WtvControl_OnMapChange(const char *mapname);
+void CL_WtvControl_OnDisconnect(const char *reason);
 
 // cl_avi
 
