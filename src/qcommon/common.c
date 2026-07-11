@@ -2908,7 +2908,17 @@ void Com_Init(char *commandLine)
 			if (!Com_CheckProfile())
 			{
 #if !defined(DEDICATED) && !defined(ETLEGACY_DEBUG)
-				test = Sys_Dialog(DT_YES_NO, "ET:L crashed last time it was running. Do you want to reset settings to default values?\n\nNote:\nIf you are running several client instances ensure a different value\nof CVAR fs_homepath is set for each client.\nOtherwise the same profile path is used which may cause other side effects.", "Reset settings") == DR_YES;
+				// wtv: WolfTV client instances run headless/automated, so never
+				// pop the unclean-shutdown reset dialog - behave as if the user
+				// answered "No" (keep settings, no reset).
+				if (Cvar_VariableIntegerValue("cl_wtvPort") > 0)
+				{
+					test = qfalse;
+				}
+				else
+				{
+					test = Sys_Dialog(DT_YES_NO, "ET:L crashed last time it was running. Do you want to reset settings to default values?\n\nNote:\nIf you are running several client instances ensure a different value\nof CVAR fs_homepath is set for each client.\nOtherwise the same profile path is used which may cause other side effects.", "Reset settings") == DR_YES;
+				}
 #else
 				test = qfalse;
 #endif
