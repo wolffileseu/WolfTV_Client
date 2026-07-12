@@ -30,7 +30,7 @@ at a time; a new incoming connection replaces the previous one.
 On agent connect, immediately:
 
 ```json
-{"ev":"hello","proto":1,"version":"wtv-1.0","caps":["exec","status"]}
+{"ev":"hello","proto":1,"version":"wtv-1.0","caps":["exec","status","query"]}
 ```
 
 Every 5 seconds and on any state transition:
@@ -56,6 +56,17 @@ On disconnect (with a reason when the server supplied one):
 {"ev":"disconnect","reason":"<text>"}
 ```
 
+In reply to a `query` command (see below):
+
+```json
+{"ev":"reply","id":7,"players":[{"slot":0,"name":"^1Foo","team":1}]}
+```
+
+`id` echoes the value from the request. Each player carries a `slot`
+(offset within the player block), the raw `name` (colour codes kept,
+JSON-escaped), and `team` (1 = axis, 2 = allies, 3 = spectator). The list
+is capped at `MAX_CLIENTS` entries and omits empty/disconnected slots.
+
 All string fields are JSON-escaped (quotes, backslashes, control chars).
 
 ### Agent -> Client (commands)
@@ -64,10 +75,17 @@ All string fields are JSON-escaped (quotes, backslashes, control chars).
 {"cmd":"hello","proto":1}
 {"cmd":"hello","proto":1,"token":"<secret>"}
 {"cmd":"exec","line":"<console line>"}
+{"cmd":"query","id":7,"what":"players"}
 ```
 
 `hello` is authorisation only: when `cl_wtvToken` is set, the agent must
-include a matching `token` before `exec` will be executed. `exec` lines
+include a matching `token` before `exec` will be executed. `query`
+requests read-only state and is answered with a single `reply` line; it
+is gated by the same authorisation as `exec`. The only `what` currently
+supported is `players`, sourced by scanning the gamestate configstrings
+for player info strings (mod-independent: any string starting with `n\`
+that carries a `\t\` team field), so it does not depend on a hardcoded
+`CS_PLAYERS` index. `exec` lines
 are appended to the console via `Cbuf_AddText`; lines starting with
 `follow ` are additionally tracked to populate the status `following`
 field. Unknown keys and unknown command names are ignored silently for

@@ -76,7 +76,7 @@ typedef int SOCKET;
 #define WTV_PROTO_VERSION  1
 #define WTV_VERSION_STR    "wtv-1.0"
 #define WTV_RECV_BUF       2048
-#define WTV_SEND_BUF       4096
+#define WTV_SEND_BUF       16384 /* large enough for a full MAX_CLIENTS query reply */
 #define WTV_MAX_LINE       1024
 #define WTV_STATUS_MS      5000
 #define WTV_FOLLOW_LEN     64
@@ -322,7 +322,7 @@ static void WTV_SendHello(void)
 	char line[256];
 
 	Com_sprintf(line, sizeof(line),
-	            "{\"ev\":\"hello\",\"proto\":%d,\"version\":\"%s\",\"caps\":[\"exec\",\"status\"]}",
+	            "{\"ev\":\"hello\",\"proto\":%d,\"version\":\"%s\",\"caps\":[\"exec\",\"status\",\"query\"]}",
 	            WTV_PROTO_VERSION, WTV_VERSION_STR);
 	WTV_QueueLine(line);
 	wtv_helloSent = qtrue;
@@ -444,6 +444,75 @@ static qboolean WTV_ExtractKey(const char *json, const char *key, char *dest, si
 					if (*q == '"')
 					{
 						return (qboolean)(WTV_ParseString(q, dest, destSize) != NULL);
+					}
+				}
+			}
+			p = end;
+			if (*p)
+			{
+				p++;
+			}
+		}
+		else
+		{
+			p++;
+		}
+	}
+	return qfalse;
+}
+
+/**
+ * @brief Extract the integer value of the given key from a JSON object.
+ *        Used for numeric fields such as the query "id" that must be echoed
+ *        back verbatim in the reply.
+ * @return qtrue if a numeric value was found, qfalse otherwise.
+ */
+static qboolean WTV_ExtractInt(const char *json, const char *key, int *out)
+{
+	const char *p = json;
+	size_t      keyLen = strlen(key);
+
+	while (*p)
+	{
+		if (*p == '"')
+		{
+			const char *end = p + 1;
+			while (*end && *end != '"')
+			{
+				if (*end == '\\' && end[1])
+				{
+					end += 2;
+				}
+				else
+				{
+					end++;
+				}
+			}
+			if (*end == '"' && (size_t)(end - (p + 1)) == keyLen && !Q_strncmp(p + 1, key, keyLen))
+			{
+				const char *q = WTV_SkipWs(end + 1);
+				if (*q == ':')
+				{
+					int      sign = 1;
+					int      val  = 0;
+					qboolean any  = qfalse;
+
+					q = WTV_SkipWs(q + 1);
+					if (*q == '-')
+					{
+						sign = -1;
+						q++;
+					}
+					while (*q >= '0' && *q <= '9')
+					{
+						val = val * 10 + (*q - '0');
+						q++;
+						any = qtrue;
+					}
+					if (any)
+					{
+						*out = val * sign;
+						return qtrue;
 					}
 				}
 			}
@@ -727,6 +796,89 @@ void CL_WtvControl_OnDisconnect(const char *reason)
 
 /*
 ================================================================================
+Query replies
+================================================================================
+*/
+
+/**
+ * @brief Answer a {"cmd":"query","what":"players"} by scanning the gamestate
+ *        configstrings for player info strings and emitting a single reply
+ *        line: {"ev":"reply","id":<id>,"players":[{"slot":..,"name":..,"team":..},..]}.
+ *
+ * Player configstrings are matched mod-independently by shape rather than by a
+ * hardcoded CS_PLAYERS index: a match starts with "n\" and carries a "\t\"
+ * team field. The slot is the offset of the configstring within the
+ * consecutive block of matching strings; the team is the integer t\ value
+ * (1 = axis, 2 = allies, 3 = spectator). Empty strings are skipped and the
+ * result is capped at MAX_CLIENTS entries.
+ */
+static void WTV_SendPlayers(int id)
+{
+	char reply[WTV_SEND_BUF];
+	int  i;
+	int  blockStart = -1;
+	int  count      = 0;
+	int  len;
+
+	Com_sprintf(reply, sizeof(reply), "{\"ev\":\"reply\",\"id\":%d,\"players\":[", id);
+	len = (int)strlen(reply);
+
+	for (i = 0; i < MAX_CONFIGSTRINGS && count < MAX_CLIENTS; i++)
+	{
+		const char *cs = cl.gameState.stringData + cl.gameState.stringOffsets[i];
+		char        name[256];
+		char        nameEsc[512];
+		char        entry[640];
+		int         slot;
+		int         team;
+
+		if (!cs[0])
+		{
+			continue; /* skip empty configstrings */
+		}
+		if (cs[0] != 'n' || cs[1] != '\\')
+		{
+			continue; /* player info strings start with "n\" */
+		}
+		if (!strstr(cs, "\\t\\"))
+		{
+			continue; /* ... and carry a "\t\" team field */
+		}
+
+		if (blockStart < 0)
+		{
+			blockStart = i;
+		}
+		slot = i - blockStart;
+		if (slot >= MAX_CLIENTS)
+		{
+			break; /* moved past the player block */
+		}
+
+		Q_strncpyz(name, Info_ValueForKey(cs, "n"), sizeof(name));
+		team = atoi(Info_ValueForKey(cs, "t"));
+
+		nameEsc[0] = '\0';
+		WTV_JsonEscape(nameEsc, sizeof(nameEsc), name);
+
+		Com_sprintf(entry, sizeof(entry), "%s{\"slot\":%d,\"name\":\"%s\",\"team\":%d}",
+		            count ? "," : "", slot, nameEsc, team);
+
+		if (len + (int)strlen(entry) + 2 >= (int)sizeof(reply))
+		{
+			break; /* keep room for the closing "]}" */
+		}
+		Q_strcat(reply, sizeof(reply), entry);
+		len += (int)strlen(entry);
+		count++;
+	}
+
+	Q_strcat(reply, sizeof(reply), "]}");
+	WTV_QueueLine(reply);
+}
+
+/*
+================================================================================
 Command dispatch
 ================================================================================
 */
@@ -785,6 +937,29 @@ static void WTV_HandleCommand(const char *json)
 		CL_WtvControl_NoteFollow(line);
 		Cbuf_AddText(line);
 		Cbuf_AddText("\n");
+		return;
+	}
+
+	if (!Q_stricmp(cmd, "query"))
+	{
+		char what[32];
+		int  id = 0;
+
+		if (!wtv_authorized)
+		{
+			Com_DPrintf("WTV: query rejected - agent not authorized\n");
+			return;
+		}
+		WTV_ExtractInt(json, "id", &id); /* optional; defaults to 0 */
+		if (!WTV_ExtractKey(json, "what", what, sizeof(what)))
+		{
+			return;
+		}
+		Com_DPrintf("WTV: query id=%d what=%s\n", id, what);
+		if (!Q_stricmp(what, "players"))
+		{
+			WTV_SendPlayers(id);
+		}
 		return;
 	}
 
