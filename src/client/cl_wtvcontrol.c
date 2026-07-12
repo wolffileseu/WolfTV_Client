@@ -50,6 +50,7 @@ typedef int socklen_t;
 #   define WTV_SOCKERR      WSAGetLastError()
 #   define WTV_EWOULDBLOCK  WSAEWOULDBLOCK
 #   define WTV_EAGAIN       WSAEWOULDBLOCK
+#   define WTV_EINTR        WSAEINTR
 #else
 #   include <sys/socket.h>
 #   include <netinet/in.h>
@@ -67,6 +68,7 @@ typedef int SOCKET;
 #   define WTV_SOCKERR      errno
 #   define WTV_EWOULDBLOCK  EWOULDBLOCK
 #   define WTV_EAGAIN       EAGAIN
+#   define WTV_EINTR        EINTR
 #endif
 
 /* Wolffiles TV */
@@ -298,7 +300,7 @@ static void WTV_TryFlush(void)
 	else if (sent == SOCKET_ERROR)
 	{
 		int err = WTV_SOCKERR;
-		if (err != WTV_EWOULDBLOCK && err != WTV_EAGAIN)
+		if (err != WTV_EWOULDBLOCK && err != WTV_EAGAIN && err != WTV_EINTR)
 		{
 			Com_DPrintf("WTV: send error %d, closing client\n", err);
 			WTV_CloseClient();
@@ -431,16 +433,19 @@ static qboolean WTV_ExtractKey(const char *json, const char *key, char *dest, si
 			if (*end == '"' && (size_t)(end - (p + 1)) == keyLen && !Q_strncmp(p + 1, key, keyLen))
 			{
 				const char *q = WTV_SkipWs(end + 1);
-				if (*q != ':')
+
+				/* Only treat this occurrence as our key if it is actually used
+				 * as an object key (followed by ':' and a string value). A value
+				 * string whose contents happen to equal the key name must not
+				 * abort the search - keep scanning for the real key. */
+				if (*q == ':')
 				{
-					return qfalse;
+					q = WTV_SkipWs(q + 1);
+					if (*q == '"')
+					{
+						return (qboolean)(WTV_ParseString(q, dest, destSize) != NULL);
+					}
 				}
-				q = WTV_SkipWs(q + 1);
-				if (*q != '"')
-				{
-					return qfalse;
-				}
-				return (qboolean)(WTV_ParseString(q, dest, destSize) != NULL);
 			}
 			p = end;
 			if (*p)
@@ -735,6 +740,8 @@ static void WTV_HandleCommand(const char *json)
 		return; /* unknown / malformed - ignore silently */
 	}
 
+	Com_DPrintf("WTV: dispatch cmd: %s\n", cmd);
+
 	if (!Q_stricmp(cmd, "hello"))
 	{
 		if (cl_wtvToken && cl_wtvToken->string[0] != '\0')
@@ -774,6 +781,7 @@ static void WTV_HandleCommand(const char *json)
 		{
 			return;
 		}
+		Com_DPrintf("WTV: exec -> %s\n", line);
 		CL_WtvControl_NoteFollow(line);
 		Cbuf_AddText(line);
 		Cbuf_AddText("\n");
@@ -809,6 +817,7 @@ static void WTV_ProcessRecvBuffer(void)
 			line[lineLen]      = '\0';
 			if (lineLen > 0 && lineLen < WTV_MAX_LINE)
 			{
+				Com_DPrintf("WTV: recv line: %s\n", line);
 				WTV_HandleCommand(line);
 			}
 			else if (lineLen >= WTV_MAX_LINE)
@@ -856,7 +865,7 @@ static void WTV_TryRecv(void)
 	else
 	{
 		int err = WTV_SOCKERR;
-		if (err != WTV_EWOULDBLOCK && err != WTV_EAGAIN)
+		if (err != WTV_EWOULDBLOCK && err != WTV_EAGAIN && err != WTV_EINTR)
 		{
 			Com_DPrintf("WTV: recv error %d, closing client\n", err);
 			WTV_CloseClient();
