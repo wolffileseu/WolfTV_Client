@@ -1,9 +1,16 @@
-# Wolffiles TV client patch
+# WolfTV client patch
 
 A small engine-only patch that lets a local supervisor agent drive the
 ET:Legacy client through a newline-delimited JSON protocol over a
 loopback TCP socket. The default configuration is a strict no-op for
 normal players.
+
+Shipped as the **WolfTV** product (exe `wolftv.exe`). The rebrand is
+user-visible only: the internal identifiers keep their historical `wtv`
+naming (`cl_wtv*` cvars, `CL_WtvControl_*` functions, `cl_wtvcontrol.c`,
+and every wire-protocol field name are unchanged). The only wire change
+is the hello `version` value, which now carries the product version
+string `WolfTV 1.0.0`; the protocol `proto` number stays `1`.
 
 ## Cvars
 
@@ -30,7 +37,7 @@ at a time; a new incoming connection replaces the previous one.
 On agent connect, immediately:
 
 ```json
-{"ev":"hello","proto":1,"version":"wtv-1.0","caps":["exec","status","query"]}
+{"ev":"hello","proto":1,"version":"WolfTV 1.0.0","caps":["exec","status","query"]}
 ```
 
 Every 5 seconds and on any state transition:

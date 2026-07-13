@@ -74,7 +74,7 @@ typedef int SOCKET;
 /* Wolffiles TV */
 
 #define WTV_PROTO_VERSION  1
-#define WTV_VERSION_STR    "wtv-1.0"
+#define WTV_VERSION_STR    "WolfTV 1.0.0"    /* product version reported in the hello (proto stays 1) */
 #define WTV_RECV_BUF       2048
 #define WTV_SEND_BUF       16384 /* large enough for a full MAX_CLIENTS query reply */
 #define WTV_MAX_LINE       1024
