@@ -37,12 +37,17 @@ Every 5 seconds and on any state transition:
 
 ```json
 {"ev":"status","state":"<state>","server":"<host:port>","map":"<map>",
- "following":"<name or empty>","fps":<int>,"percent":<int>}
+ "following":"<name or empty>","following_slot":<int>,"fps":<int>,"percent":<int>}
 ```
 
 `<state>` is exactly one of `connecting`, `downloading`, `loading`,
 `active`, `disconnected`. While downloading, a `file` field carries the
 download name and `percent` is the download progress.
+
+`following_slot` is the client slot (`ps.clientNum`) currently being
+followed when the snapshot player state has the `PMF_FOLLOW` flag set, or
+`-1` for a free camera or when no valid snapshot is available (only read
+when `cls.state == CA_ACTIVE` and `cl.snap.valid`).
 
 On a new gamestate:
 

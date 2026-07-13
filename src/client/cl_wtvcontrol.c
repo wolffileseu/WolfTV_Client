@@ -684,6 +684,19 @@ static int WTV_DownloadPercent(void)
 	return (int)(((double)cls.download.downloadCount * 100.0) / (double)cls.download.downloadSize);
 }
 
+static int WTV_FollowingSlot(void)
+{
+	if (cls.state != CA_ACTIVE || !cl.snap.valid)
+	{
+		return -1;
+	}
+	if (cl.snap.ps.pm_flags & PMF_FOLLOW)
+	{
+		return cl.snap.ps.clientNum;
+	}
+	return -1;
+}
+
 static void WTV_BuildStatusLine(char *out, size_t outSize)
 {
 	char server[MAX_STRING_CHARS];
@@ -693,6 +706,7 @@ static void WTV_BuildStatusLine(char *out, size_t outSize)
 	char followEsc[WTV_FOLLOW_LEN * 2 + 4];
 	wtvClientState_t st = WTV_DeriveState();
 	int  fps    = WTV_CurrentFps();
+	int  followSlot = WTV_FollowingSlot();
 	int  percent = 0;
 
 	WTV_CurrentServer(server, sizeof(server));
@@ -716,15 +730,15 @@ static void WTV_BuildStatusLine(char *out, size_t outSize)
 		percent = WTV_DownloadPercent();
 		Com_sprintf(out, outSize,
 		            "{\"ev\":\"status\",\"state\":\"%s\",\"server\":\"%s\",\"map\":\"%s\","
-		            "\"following\":\"%s\",\"fps\":%d,\"percent\":%d,\"file\":\"%s\"}",
-		            wtv_stateNames[st], serverEsc, mapEsc, followEsc, fps, percent, fileEsc);
+		            "\"following\":\"%s\",\"following_slot\":%d,\"fps\":%d,\"percent\":%d,\"file\":\"%s\"}",
+		            wtv_stateNames[st], serverEsc, mapEsc, followEsc, followSlot, fps, percent, fileEsc);
 	}
 	else
 	{
 		Com_sprintf(out, outSize,
 		            "{\"ev\":\"status\",\"state\":\"%s\",\"server\":\"%s\",\"map\":\"%s\","
-		            "\"following\":\"%s\",\"fps\":%d,\"percent\":%d}",
-		            wtv_stateNames[st], serverEsc, mapEsc, followEsc, fps, percent);
+		            "\"following\":\"%s\",\"following_slot\":%d,\"fps\":%d,\"percent\":%d}",
+		            wtv_stateNames[st], serverEsc, mapEsc, followEsc, followSlot, fps, percent);
 	}
 }
 
