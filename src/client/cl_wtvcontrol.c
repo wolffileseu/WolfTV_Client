@@ -1002,13 +1002,15 @@ static void WTV_HandleCommand(const char *json)
 
 	if (!Q_stricmp(cmd, "exec"))
 	{
-		char line[WTV_MAX_LINE];
+		char   line[WTV_MAX_LINE + 1]; /* +1 guarantees room for a trailing '\n' */
+		size_t len;
+
 		if (!wtv_authorized)
 		{
 			Com_DPrintf("WTV: exec rejected - agent not authorized\n");
 			return;
 		}
-		if (!WTV_ExtractKey(json, "line", line, sizeof(line)))
+		if (!WTV_ExtractKey(json, "line", line, WTV_MAX_LINE))
 		{
 			return;
 		}
@@ -1016,10 +1018,26 @@ static void WTV_HandleCommand(const char *json)
 		{
 			return;
 		}
-		Com_DPrintf("WTV: exec -> %s\n", line);
+
+		/* The command buffer only runs complete, newline-terminated lines: a
+		 * console keystroke supplies that newline when you press Enter, so the
+		 * pipeline must too. Without it the text sits unexecuted and the next
+		 * exec concatenates onto it (e.g. "follow X" + "team s" -> one garbage
+		 * token) - which is why a hand-typed /follow worked but the piped one
+		 * did not. Terminate with exactly one '\n' (append only if the agent
+		 * did not already). This feeds Cbuf_AddText the same bytes the console
+		 * would; nothing here gates on cls.state, so exec is not tied to the
+		 * client being fully active. */
+		len = strlen(line);
+		if (len == 0 || line[len - 1] != '\n')
+		{
+			line[len++] = '\n';
+			line[len]   = '\0';
+		}
+
+		Com_DPrintf("WTV: exec -> Cbuf_AddText %d bytes: %s", (int)len, line); /* includes trailing \n */
 		CL_WtvControl_NoteFollow(line);
 		Cbuf_AddText(line);
-		Cbuf_AddText("\n");
 		return;
 	}
 
