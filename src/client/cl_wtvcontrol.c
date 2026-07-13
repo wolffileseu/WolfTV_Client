@@ -815,28 +815,106 @@ Query replies
 */
 
 /**
+ * @brief Whether a configstring looks like a player info string.
+ *
+ * Matched mod-independently by shape rather than by a hardcoded CS_PLAYERS
+ * index: a player info string starts with "n\" and carries a "\t\" team field.
+ */
+static qboolean WTV_IsPlayerCs(const char *cs)
+{
+	return (qboolean)(cs[0] == 'n' && cs[1] == '\\' && strstr(cs, "\\t\\") != NULL);
+}
+
+/**
  * @brief Answer a {"cmd":"query","what":"players"} by scanning the gamestate
  *        configstrings for player info strings and emitting a single reply
- *        line: {"ev":"reply","id":<id>,"players":[{"slot":..,"name":..,"team":..},..]}.
+ *        line: {"ev":"reply","id":<id>,"slots_reliable":<bool>,
+ *        "players":[{"slot":..,"name":..,"team":..},..]}.
  *
- * Player configstrings are matched mod-independently by shape rather than by a
- * hardcoded CS_PLAYERS index: a match starts with "n\" and carries a "\t\"
- * team field. The slot is the offset of the configstring within the
- * consecutive block of matching strings; the team is the integer t\ value
+ * The reported "slot" must be the ABSOLUTE client number, not the offset
+ * within the block of occupied configstrings. Those two only agree when no low
+ * client slots are empty; when the first N slots are unoccupied, a naive
+ * block-relative offset shifts every reported slot down by N (observed live:
+ * real client 22 reported as 18, real 16 as 12, with the first 4 slots empty).
+ *
+ * To number absolutely we anchor to a known reference - our own client number,
+ * which the engine carries in clc.clientNum. We locate our own player
+ * configstring within the block by matching its "n\" name value against the
+ * local "name" cvar (colour codes stripped, case insensitive), then
+ *   base = ownConfigstringIndex - clc.clientNum
+ * so every reported slot = csIndex - base yields the true client number.
+ *
+ * If our own entry cannot be located (e.g. name mismatch) we fall back to the
+ * old block-relative numbering and set "slots_reliable":false so the agent
+ * knows the slot numbers may be shifted. The team is the integer t\ value
  * (1 = axis, 2 = allies, 3 = spectator). Empty strings are skipped and the
  * result is capped at MAX_CLIENTS entries.
  */
 static void WTV_SendPlayers(int id)
 {
-	char reply[WTV_SEND_BUF];
-	int  i;
-	int  blockStart = -1;
-	int  count      = 0;
-	int  len;
+	char     reply[WTV_SEND_BUF];
+	int      i;
+	int      blockStart = -1;
+	int      ownIndex   = -1;
+	int      base;
+	int      count = 0;
+	int      len;
+	qboolean reliable;
+	char     myName[256];
 
-	Com_sprintf(reply, sizeof(reply), "{\"ev\":\"reply\",\"id\":%d,\"players\":[", id);
+	/* our own name (colour codes stripped) is how we recognise our own
+	 * configstring inside the block and thus anchor to clc.clientNum */
+	Q_strncpyz(myName, Cvar_VariableString("name"), sizeof(myName));
+	Q_CleanStr(myName);
+
+	/* pass 1: find the player block and our own entry within it */
+	for (i = 0; i < MAX_CONFIGSTRINGS; i++)
+	{
+		const char *cs = cl.gameState.stringData + cl.gameState.stringOffsets[i];
+
+		if (!cs[0] || !WTV_IsPlayerCs(cs))
+		{
+			continue;
+		}
+		if (blockStart < 0)
+		{
+			blockStart = i;
+		}
+		if (i - blockStart >= MAX_CLIENTS)
+		{
+			break; /* moved past the player block */
+		}
+		if (ownIndex < 0 && myName[0])
+		{
+			char cname[256];
+
+			Q_strncpyz(cname, Info_ValueForKey(cs, "n"), sizeof(cname));
+			Q_CleanStr(cname);
+			if (!Q_stricmp(cname, myName))
+			{
+				ownIndex = i;
+			}
+		}
+	}
+
+	if (ownIndex >= 0)
+	{
+		base     = ownIndex - clc.clientNum; /* absolute: slot = csIndex - base = client number */
+		reliable = qtrue;
+	}
+	else
+	{
+		base     = blockStart;               /* fall back to block-relative offsets */
+		reliable = qfalse;
+	}
+
+	Com_sprintf(reply, sizeof(reply),
+	            "{\"ev\":\"reply\",\"id\":%d,\"slots_reliable\":%s,\"players\":[",
+	            id, reliable ? "true" : "false");
 	len = (int)strlen(reply);
 
+	/* pass 2: emit each player with its anchored slot number */
+	blockStart = -1;
 	for (i = 0; i < MAX_CONFIGSTRINGS && count < MAX_CLIENTS; i++)
 	{
 		const char *cs = cl.gameState.stringData + cl.gameState.stringOffsets[i];
@@ -846,28 +924,19 @@ static void WTV_SendPlayers(int id)
 		int         slot;
 		int         team;
 
-		if (!cs[0])
+		if (!cs[0] || !WTV_IsPlayerCs(cs))
 		{
-			continue; /* skip empty configstrings */
+			continue;
 		}
-		if (cs[0] != 'n' || cs[1] != '\\')
-		{
-			continue; /* player info strings start with "n\" */
-		}
-		if (!strstr(cs, "\\t\\"))
-		{
-			continue; /* ... and carry a "\t\" team field */
-		}
-
 		if (blockStart < 0)
 		{
 			blockStart = i;
 		}
-		slot = i - blockStart;
-		if (slot >= MAX_CLIENTS)
+		if (i - blockStart >= MAX_CLIENTS)
 		{
 			break; /* moved past the player block */
 		}
+		slot = i - base;
 
 		Q_strncpyz(name, Info_ValueForKey(cs, "n"), sizeof(name));
 		team = atoi(Info_ValueForKey(cs, "t"));

@@ -71,13 +71,25 @@ On disconnect (with a reason when the server supplied one):
 In reply to a `query` command (see below):
 
 ```json
-{"ev":"reply","id":7,"players":[{"slot":0,"name":"^1Foo","team":1}]}
+{"ev":"reply","id":7,"slots_reliable":true,"players":[{"slot":22,"name":"^1Foo","team":1}]}
 ```
 
 `id` echoes the value from the request. Each player carries a `slot`
-(offset within the player block), the raw `name` (colour codes kept,
+(the **absolute client number**, matching the server's own client IDs and
+the argument to `follow`/`follownext`), the raw `name` (colour codes kept,
 JSON-escaped), and `team` (1 = axis, 2 = allies, 3 = spectator). The list
 is capped at `MAX_CLIENTS` entries and omits empty/disconnected slots.
+
+The slot is anchored absolutely rather than counted as an offset within the
+block of occupied configstrings — otherwise empty low client slots would
+shift every reported number (a server with its first 4 slots empty reported
+real client 22 as 18, real 16 as 12). Anchoring works by locating the local
+player's own configstring in the block (matching its name against the `name`
+cvar, colour codes stripped, case-insensitive) and deriving the block base
+from the engine's own `clc.clientNum`. If the local player's entry cannot be
+found, the reply falls back to block-relative offsets and sets
+`"slots_reliable":false` so the agent knows the numbers may be shifted;
+otherwise it is `true`.
 
 All string fields are JSON-escaped (quotes, backslashes, control chars).
 
