@@ -26,6 +26,19 @@ change them via `systeminfo`.
 | `cl_wtvFbMin`    | `120`   | Lower bound (seconds) for the director `follownext` cadence.     |
 | `cl_wtvFbMax`    | `300`   | Upper bound (seconds) for the director `follownext` cadence.     |
 
+### Continuous demo recording cvars
+
+These are registered `CVAR_ARCHIVE` (they persist and can be changed at
+runtime) but every code path they drive is gated behind `cl_wtvPort > 0`,
+so they are completely inert for normal players.
+
+| Cvar             | Default    | Purpose                                                       |
+|------------------|------------|---------------------------------------------------------------|
+| `cl_wtvDemo`     | `0`        | `1` enables continuous, gap-free segmented recording while `CA_ACTIVE`. |
+| `cl_wtvDemoSecs` | `120`      | Segment length in seconds (floored to 5).                     |
+| `cl_wtvDemoDir`  | `wtvdemos` | Sub-directory under `fs_homepath/fs_game` where segments are written. |
+| `cl_wtvDemoKeep` | `10`       | Ring size: only the newest N segments are kept on disk.       |
+
 ## Wire protocol
 
 Newline-delimited JSON, one object per line, on `127.0.0.1:<cl_wtvPort>`.
@@ -37,7 +50,7 @@ at a time; a new incoming connection replaces the previous one.
 On agent connect, immediately:
 
 ```json
-{"ev":"hello","proto":1,"version":"WolfTV 1.0.0","caps":["exec","status","query"]}
+{"ev":"hello","proto":1,"version":"WolfTV 1.0.0","caps":["exec","status","query","action","demo"]}
 ```
 
 Every 5 seconds and on any state transition:
@@ -93,6 +106,73 @@ otherwise it is `true`.
 
 All string fields are JSON-escaped (quotes, backslashes, control chars).
 
+### Action events (`"ev":"action"`)
+
+One JSON line per notable game event, newline-terminated, fire-and-forget
+(dropped if no agent is connected). Every action carries an `svtime`
+field: `cl.snap.serverTime` (int ms) when `cls.state == CA_ACTIVE &&
+cl.snap.valid`, otherwise the last known server time. This is the **same
+server-time base** used to name demo segments (below), so the agent can
+map "action at svtime X" onto "segment S, offset (X − seg_start_svtime)".
+
+```json
+{"ev":"action","kind":"objective_taken","text":"You picked up the objective!","svtime":1200345}
+{"ev":"action","kind":"revive","medic":"Doc","text":"[lon]You have been revived by [lof]Doc^7!","svtime":1201000}
+{"ev":"action","kind":"round_start","map":"oasis","svtime":1200000}
+```
+
+`kind` is one of: `kill`, `selfkill`, `teamkill`, `spawn`, `death`,
+`revive`, `dynamite_plant`, `dynamite_defuse`, `dynamite_explode`,
+`objective_taken`, `objective_return`, `objective_secured`, `checkpoint`,
+`construction`, `round_start`, `round_end`, `other`. Optional extracted
+fields (`attacker`, `victim`, `medic`, `target`, `who`, `map`) are
+included only when known; the full raw notify text (colour codes kept)
+always rides along in `text` so the agent can re-classify. Extracted
+names are best-effort and colour-stripped; the authoritative text is
+`text`.
+
+**Where these come from — and their limits.** The engine cannot see
+cgame's obituary/objective formatting, so — exactly like the server-side
+Tracker keys on `Kill:` / `ws ` log lines — the client sniffs the reliable
+server-command stream engine-side in `CL_GetServerCommand`
+(`CL_WtvControl_ServerCommand`, read-only, never mutates the tokenizer).
+The richest engine-visible notify channel is the reliable **`cp`** (center
+print) and **`cpm`** (popup) commands: the game sends objective, dynamite,
+construction, revive and "Killed by" text through them
+(`trap_SendServerCommand(ent, "cp \"…\"")`). Those are the verbs keyed on.
+The text is colour-stripped, `[lon]`/`[lof]`/`[lc]` localization markers
+are removed, then classified by keyword; anything meaningful but
+unclassifiable is emitted as `kind:"other"` with the raw text.
+
+`round_start` is emitted from the frame loop on the first active frame of
+each new map (independent of `cp`/`cpm`).
+
+Coverage caveat: **kill / spawn / death are delivered to cgame as *entity
+events* (`EV_OBITUARY`, etc.) inside snapshots, not as reliable
+commands**, so they are not present in this engine-visible stream. The
+`cp "Killed by X"` personal notify is the only kill-flavoured signal on
+the wire and only reaches the client it is addressed to (i.e. when the
+WolfTV client itself is the victim). Full per-kill coverage would require
+either a cgame hook or engine-side snapshot entity-event parsing, both out
+of scope for this pass. The classifier deliberately over-reports (`other`
+fallback) rather than dropping events the agent might want.
+
+### Demo timeline events (`"ev":"demo"`)
+
+Emitted when a recording segment starts and stops so the agent has a
+timeline that lines up with the `action` `svtime` values:
+
+```json
+{"ev":"demo","state":"start","file":"wtv_oasis_1200000.dm_84",
+ "path":"wtvdemos/wtv_oasis_1200000.dm_84","map":"oasis","seg_start_svtime":1200000}
+{"ev":"demo","state":"stop","file":"wtv_oasis_1200000.dm_84",
+ "path":"wtvdemos/wtv_oasis_1200000.dm_84","seg_start_svtime":1200000,"seg_end_svtime":1320000}
+```
+
+`file` is the segment basename; `path` is relative to `fs_homepath/fs_game`
+so the agent can resolve the file on disk. See **Continuous demo
+recording** below for the naming and ring rules.
+
 ### Agent -> Client (commands)
 
 ```json
@@ -125,6 +205,49 @@ seconds, the director takes over while `cls.state == CA_ACTIVE`:
    `follownext` via `CL_AddReliableCommand`.
 3. Reset on any transition out of `CA_ACTIVE`.
 
+## Continuous demo recording
+
+When `cl_wtvDemo` is `1` and `cls.state == CA_ACTIVE`, the client records
+the game into fixed-length demo segments with **no gaps** between them,
+driven from `CL_WtvControl_Frame` → `WTV_DemoFrame`:
+
+1. On entering a map (valid gamestate, first active frame) recording of
+   segment 1 begins.
+2. Every `cl_wtvDemoSecs` seconds the current segment is rolled over
+   **atomically within one frame**: the current demo is stopped and the
+   next started in the same `WTV_DemoRoll` call, so there is no
+   lost-frame gap between consecutive segments. The engine's own
+   `CL_Record` / `CL_StopRecord_f` are driven directly (not via `Cbuf`)
+   to keep the rollover synchronous.
+3. On map change or disconnect the current segment is stopped cleanly;
+   recording resumes on the next map with a fresh server-time base.
+
+### Segment naming
+
+```
+<cl_wtvDemoDir>/wtv_<mapname>_<segStartSvTime>.<demoext>
+```
+
+e.g. `wtvdemos/wtv_oasis_1200000.dm_84`. The map name is sanitised to
+`[A-Za-z0-9_-]`. `<demoext>` is derived from `DEMOEXT` + `PROTOCOL_VERSION`
+at runtime (`dm_84` for protocol 84), not hardcoded. Encoding
+`segStartSvTime` in the name lets the agent seek: an action at `svtime X`
+lives in the segment whose `seg_start_svtime` is the greatest value not
+exceeding `X`, at offset `X − seg_start_svtime` ms.
+
+### Ring
+
+After each start/stop the directory is pruned to the newest
+`cl_wtvDemoKeep` segments. Segments are ordered by the `svtime` encoded in
+their filename (largest = newest) and the rest are deleted via `FS_Delete`.
+Because the svtime resets per map, ordering is exact within a map/session;
+if this matters across many map changes the agent should reconcile using
+the `demo` start/stop events it received.
+
+Recording runs independently of an attached agent — the `demo` pipeline
+announcements are simply dropped when nobody is listening, but the files
+are still written and the ring maintained.
+
 ## Hooks (all marked `/* Wolffiles TV */`)
 
 - `src/client/client.h` — prototypes for the new public functions.
@@ -136,6 +259,14 @@ seconds, the director takes over while `cls.state == CA_ACTIVE`:
 - `src/client/cl_parse.c`
   - `CL_ParseGamestate` — emits the mapchange event.
   - server `disconnect` command — forwards the reason.
+- `src/client/cl_cgame.c`
+  - `CL_GetServerCommand` — one `CL_WtvControl_ServerCommand()` call after
+    the command is tokenized, to sniff the reliable stream for `action`
+    events. Read-only; it never mutates the tokenizer.
+- `src/client/cl_wtvcontrol.c`
+  - `CL_WtvControl_Frame` — `WTV_DemoFrame()` drives continuous recording.
+  - `CL_WtvControl_OnMapChange` / `CL_WtvControl_OnDisconnect` — stop the
+    active segment and re-arm `round_start`.
 - `src/sdl/sdl_glimp.c`
   - `SDL_CreateWindow` — uses `cl_wtvTitle` when non-empty.
 
@@ -156,6 +287,17 @@ seconds, the director takes over while `cls.state == CA_ACTIVE`:
 4. A connect attempt from another host must fail — the listen socket is
    bound strictly to `127.0.0.1`, and non-loopback peers are refused on
    `accept()`.
+
+### Action / demo unit harness
+
+`cl_wtvcontrol.c` is also exercised off-target by a loopback harness that
+compiles the real source with real `q_shared.c` and stubbed engine
+symbols. It feeds synthetic `cp` reliable commands and asserts the emitted
+`action` JSON (kind / svtime / extracted names / escaping), and it
+asserts the demo segment filename (svtime encoding), the `demo`
+start/stop pipeline lines, the atomic rollover, and the ring-deletion
+logic. The live `CL_Record` path (which needs real game data) is verified
+on the Windows box; here it is compile-checked and statically reviewed.
 
 ## Build
 

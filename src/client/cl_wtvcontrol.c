@@ -363,7 +363,8 @@ static void WTV_SendHello(void)
 	char line[256];
 
 	Com_sprintf(line, sizeof(line),
-	            "{\"ev\":\"hello\",\"proto\":%d,\"version\":\"%s\",\"caps\":[\"exec\",\"status\",\"query\"]}",
+	            "{\"ev\":\"hello\",\"proto\":%d,\"version\":\"%s\","
+	            "\"caps\":[\"exec\",\"status\",\"query\",\"action\",\"demo\"]}",
 	            WTV_PROTO_VERSION, WTV_VERSION_STR);
 	WTV_QueueLine(line);
 	wtv_helloSent = qtrue;
@@ -1448,7 +1449,44 @@ static void WTV_DemoRing(void)
 }
 
 /**
- * @brief Stop the current segment (if any). Safe to call when not recording.
+ * @brief Announce a segment start/stop on the pipeline so the agent has a
+ *        timeline. Includes both the basename ("file") and the game-relative
+ *        path ("path") so the agent can resolve it under fs_homepath/fs_game.
+ */
+static void WTV_DemoAnnounce(qboolean start, int segEndSvTime)
+{
+	char line[512];
+	char fileEsc[MAX_QPATH * 2 + 4];
+	char pathEsc[MAX_OSPATH * 2 + 4];
+	char mapEsc[MAX_QPATH * 2 + 4];
+
+	fileEsc[0] = '\0';
+	pathEsc[0] = '\0';
+	mapEsc[0]  = '\0';
+	WTV_JsonEscape(fileEsc, sizeof(fileEsc), wtv_demoFile);
+	WTV_JsonEscape(pathEsc, sizeof(pathEsc), wtv_demoPath);
+	WTV_JsonEscape(mapEsc, sizeof(mapEsc), wtv_demoMap);
+
+	if (start)
+	{
+		Com_sprintf(line, sizeof(line),
+		            "{\"ev\":\"demo\",\"state\":\"start\",\"file\":\"%s\",\"path\":\"%s\","
+		            "\"map\":\"%s\",\"seg_start_svtime\":%d}",
+		            fileEsc, pathEsc, mapEsc, wtv_demoSegStartSvTime);
+	}
+	else
+	{
+		Com_sprintf(line, sizeof(line),
+		            "{\"ev\":\"demo\",\"state\":\"stop\",\"file\":\"%s\",\"path\":\"%s\","
+		            "\"seg_start_svtime\":%d,\"seg_end_svtime\":%d}",
+		            fileEsc, pathEsc, wtv_demoSegStartSvTime, segEndSvTime);
+	}
+	WTV_QueueLine(line);
+}
+
+/**
+ * @brief Stop the current segment (if any) and announce the stop. Safe to call
+ *        when not recording.
  */
 static void WTV_DemoStop(void)
 {
@@ -1468,6 +1506,7 @@ static void WTV_DemoStop(void)
 
 	Com_DPrintf("wtv demo: stop %s (svtime %d..%d)\n",
 	            wtv_demoFile, wtv_demoSegStartSvTime, endSvTime);
+	WTV_DemoAnnounce(qfalse, endSvTime);
 	WTV_DemoRing();
 }
 
@@ -1520,6 +1559,7 @@ static void WTV_DemoStartSegment(void)
 
 	wtv_demoRecording = qtrue;
 	Com_DPrintf("wtv demo: start %s (svtime %d)\n", wtv_demoPath, svt);
+	WTV_DemoAnnounce(qtrue, 0);
 	WTV_DemoRing();
 }
 
