@@ -582,6 +582,9 @@ void CL_ParseSnapshot(msg_t *msg)
 
 	cl.newSnapshots = qtrue;
 
+	/* Wolffiles TV - scan the new snapshot's entity events for kills */
+	CL_WtvControl_OnSnapshot();
+
 	CL_SetSnapshotLerp();
 }
 

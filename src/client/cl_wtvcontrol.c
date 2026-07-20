@@ -141,9 +141,16 @@ static int      wtv_demoSegStartMs       = 0;
 /* round_start edge detection: last map we announced a round for */
 static char wtv_roundMap[MAX_QPATH] = { 0 };
 
+/* per-entity "already fired this obituary" guard, mirroring cgame's
+ * centity_t.previousEvent: set when we emit a kill for an event entity, cleared
+ * when that entity number is no longer an obituary event in the snapshot. */
+static qboolean wtv_obitFired[MAX_GENTITIES] = { qfalse };
+
 /* forward decls (demo control is used by the map-change/disconnect hooks, which
- * are defined earlier in this file than the demo implementation) */
-static void WTV_DemoStop(void);
+ * are defined earlier in this file than the demo implementation; WTV_IsPlayerCs
+ * lives in the query section but is reused by the snapshot kill path) */
+static void     WTV_DemoStop(void);
+static qboolean WTV_IsPlayerCs(const char *cs);
 
 /* Rolling FPS average from cls.realFrametime */
 #define WTV_FPS_SAMPLES 32
@@ -819,6 +826,7 @@ void CL_WtvControl_OnMapChange(const char *mapname)
 		WTV_DemoStop();
 	}
 	wtv_roundMap[0] = '\0';
+	Com_Memset(wtv_obitFired, 0, sizeof(wtv_obitFired)); /* fresh event pool */
 
 	if (wtv_clientSock == INVALID_SOCKET)
 	{
@@ -847,6 +855,7 @@ void CL_WtvControl_OnDisconnect(const char *reason)
 		WTV_DemoStop();
 	}
 	wtv_roundMap[0] = '\0';
+	Com_Memset(wtv_obitFired, 0, sizeof(wtv_obitFired));
 
 	if (wtv_clientSock == INVALID_SOCKET)
 	{
@@ -1177,13 +1186,10 @@ static void WTV_ClassifyNotify(const char *raw)
 		return;
 	}
 
-	/* --- kill (personal "Killed by X" notify) --- */
-	if (Q_stristr(clean, "killed by"))
-	{
-		WTV_ExtractAfter(clean, "killed by", name, sizeof(name));
-		WTV_Action("kill", "attacker", name, NULL, NULL, raw);
-		return;
-	}
+	/* NB: "Killed by X" cp text is intentionally NOT classified as a kill -
+	 * kills are now sourced from snapshot obituary events (see
+	 * CL_WtvControl_OnSnapshot), which are authoritative and carry both slots.
+	 * Such text falls through to the "other" fallback below. */
 
 	/* --- dynamite / landmine --- */
 	if (Q_stristr(clean, "dynamite") || Q_stristr(clean, "landmine"))
@@ -1289,6 +1295,288 @@ void CL_WtvControl_ServerCommand(void)
 	if (!Q_stricmp(verb, "cp") || !Q_stricmp(verb, "cpm"))
 	{
 		WTV_ClassifyNotify(Cmd_Argv(1));
+	}
+}
+
+/*
+================================================================================
+Kill events from snapshot entity events (PART 1b)
+
+Kills are not in the reliable command stream on the client - they arrive as
+EV_OBITUARY *entity events* inside snapshots, which cgame reads in CG_Obituary.
+We read the same snapshot entities engine-side (cl.snap / cl.parseEntities) when
+a new valid snapshot is parsed and emit an authoritative "kill"/"selfkill"
+action per obituary, carrying both absolute client slots.
+
+Field mapping mirrors CG_Obituary exactly:
+  victim   = es->otherEntityNum   (client num, i.e. absolute slot)
+  attacker = es->otherEntityNum2  (client num; out-of-range => world)
+  mod      = es->eventParm        (meansOfDeath_t)
+Obituaries are temp entities (eType == ET_EVENTS + EV_OBITUARY). De-dup mirrors
+cgame's centity_t.previousEvent: fire once per continuous presence of the event
+entity, re-arm when it leaves the snapshot.
+================================================================================
+*/
+
+/**
+ * @brief Map a meansOfDeath_t to a short weapon/cause name. Enum-name based so
+ *        it is robust against MOD_* reordering. Returns NULL if unmapped.
+ */
+static const char *WTV_ModName(int mod)
+{
+	switch (mod)
+	{
+	case MOD_MACHINEGUN:        return "mg";
+	case MOD_BROWNING:          return "browning";
+	case MOD_MG42:              return "mg42";
+	case MOD_GRENADE:           return "grenade";
+	case MOD_KNIFE:             return "knife";
+	case MOD_LUGER:             return "luger";
+	case MOD_COLT:              return "colt";
+	case MOD_MP40:              return "mp40";
+	case MOD_THOMPSON:          return "thompson";
+	case MOD_STEN:              return "sten";
+	case MOD_GARAND:            return "garand";
+	case MOD_SILENCER:          return "luger_silenced";
+	case MOD_FG42:              return "fg42";
+	case MOD_FG42SCOPE:         return "fg42_scope";
+	case MOD_PANZERFAUST:       return "panzerfaust";
+	case MOD_GRENADE_LAUNCHER:  return "grenade";
+	case MOD_FLAMETHROWER:      return "flamethrower";
+	case MOD_GRENADE_PINEAPPLE: return "grenade";
+	case MOD_MAPMORTAR:         return "mapmortar";
+	case MOD_MAPMORTAR_SPLASH:  return "mapmortar_splash";
+	case MOD_KICKED:            return "kicked";
+	case MOD_DYNAMITE:          return "dynamite";
+	case MOD_AIRSTRIKE:         return "airstrike";
+	case MOD_SYRINGE:           return "syringe";
+	case MOD_AMMO:              return "ammo";
+	case MOD_ARTY:              return "artillery";
+	case MOD_WATER:             return "water";
+	case MOD_SLIME:             return "slime";
+	case MOD_LAVA:              return "lava";
+	case MOD_CRUSH:             return "crush";
+	case MOD_TELEFRAG:          return "telefrag";
+	case MOD_FALLING:           return "falling";
+	case MOD_SUICIDE:           return "suicide";
+	case MOD_TARGET_LASER:      return "target_laser";
+	case MOD_TRIGGER_HURT:      return "trigger_hurt";
+	case MOD_EXPLOSIVE:         return "explosive";
+	case MOD_CARBINE:           return "carbine";
+	case MOD_KAR98:             return "kar98";
+	case MOD_GPG40:             return "gpg40";
+	case MOD_M7:                return "m7";
+	case MOD_LANDMINE:          return "landmine";
+	case MOD_SATCHEL:           return "satchel";
+	case MOD_SMOKEBOMB:         return "smokebomb";
+	case MOD_MOBILE_MG42:       return "mobile_mg42";
+	case MOD_SILENCED_COLT:     return "colt_silenced";
+	case MOD_GARAND_SCOPE:      return "garand_scope";
+	case MOD_CRUSH_CONSTRUCTION:                 return "crush_construction";
+	case MOD_CRUSH_CONSTRUCTIONDEATH:            return "crush_construction";
+	case MOD_CRUSH_CONSTRUCTIONDEATH_NOATTACKER: return "crush_construction";
+	case MOD_K43:               return "k43";
+	case MOD_K43_SCOPE:         return "k43_scope";
+	case MOD_MORTAR:            return "mortar";
+	case MOD_AKIMBO_COLT:       return "akimbo_colt";
+	case MOD_AKIMBO_LUGER:      return "akimbo_luger";
+	case MOD_AKIMBO_SILENCEDCOLT:  return "akimbo_colt_silenced";
+	case MOD_AKIMBO_SILENCEDLUGER: return "akimbo_luger_silenced";
+	case MOD_SMOKEGRENADE:      return "smokegrenade";
+	case MOD_SWAP_PLACES:       return "swap_places";
+	case MOD_SWITCHTEAM:        return "switchteam";
+	case MOD_SHOVE:             return "shove";
+	case MOD_KNIFE_KABAR:       return "knife_kabar";
+	case MOD_MOBILE_BROWNING:   return "mobile_browning";
+	case MOD_MORTAR2:           return "mortar2";
+	case MOD_BAZOOKA:           return "bazooka";
+	case MOD_BACKSTAB:          return "backstab";
+	case MOD_MP34:              return "mp34";
+	default:                    return NULL;
+	}
+}
+
+/**
+ * @brief Compute the base offset so that a client's info configstring index is
+ *        (base + clientNum), anchored to clc.clientNum via the local player's
+ *        own configstring - the same absolute-slot logic as query-players.
+ *        Returns -1 if no player block is present.
+ */
+static int WTV_PlayerCsBase(void)
+{
+	int  i;
+	int  blockStart = -1;
+	int  ownIndex   = -1;
+	char myName[256];
+
+	Q_strncpyz(myName, Cvar_VariableString("name"), sizeof(myName));
+	Q_CleanStr(myName);
+
+	for (i = 0; i < MAX_CONFIGSTRINGS; i++)
+	{
+		const char *cs = cl.gameState.stringData + cl.gameState.stringOffsets[i];
+
+		if (!cs[0] || !WTV_IsPlayerCs(cs))
+		{
+			continue;
+		}
+		if (blockStart < 0)
+		{
+			blockStart = i;
+		}
+		if (i - blockStart >= MAX_CLIENTS)
+		{
+			break;
+		}
+		if (ownIndex < 0 && myName[0])
+		{
+			char cname[256];
+
+			Q_strncpyz(cname, Info_ValueForKey(cs, "n"), sizeof(cname));
+			Q_CleanStr(cname);
+			if (!Q_stricmp(cname, myName))
+			{
+				ownIndex = i;
+			}
+		}
+	}
+
+	if (ownIndex >= 0)
+	{
+		return ownIndex - clc.clientNum; /* absolute: csIndex = base + clientNum */
+	}
+	return blockStart; /* fall back to block-relative */
+}
+
+/**
+ * @brief Resolve a client number to its raw name (colour codes kept) from the
+ *        gamestate configstrings, using the absolute-slot base. Empty on miss.
+ */
+static void WTV_ResolveClientName(int clientNum, int base, char *out, size_t outSize)
+{
+	int         idx;
+	const char *cs;
+
+	out[0] = '\0';
+	if (clientNum < 0 || clientNum >= MAX_CLIENTS || base < 0)
+	{
+		return;
+	}
+	idx = base + clientNum;
+	if (idx < 0 || idx >= MAX_CONFIGSTRINGS)
+	{
+		return;
+	}
+	cs = cl.gameState.stringData + cl.gameState.stringOffsets[idx];
+	if (!cs[0])
+	{
+		return;
+	}
+	Q_strncpyz(out, Info_ValueForKey(cs, "n"), outSize);
+}
+
+/**
+ * @brief Emit a single kill/selfkill action for one obituary event.
+ */
+static void WTV_EmitKill(int victim, int attacker, int mod, int base)
+{
+	char        line[1024];
+	char        vName[MAX_NAME_LENGTH];
+	char        aName[MAX_NAME_LENGTH];
+	char        vEsc[MAX_NAME_LENGTH * 2 + 4];
+	char        aEsc[MAX_NAME_LENGTH * 2 + 4];
+	const char *weap = WTV_ModName(mod);
+	int         svt  = WTV_ServerTime();
+	qboolean    world = (qboolean)(attacker < 0 || attacker >= MAX_CLIENTS || attacker == ENTITYNUM_WORLD);
+	qboolean    self  = (qboolean)(!world && attacker == victim);
+
+	WTV_ResolveClientName(victim, base, vName, sizeof(vName));
+	vEsc[0] = '\0';
+	WTV_JsonEscape(vEsc, sizeof(vEsc), vName);
+
+	if (world || self)
+	{
+		/* world death or suicide -> selfkill, attacker fields omitted */
+		Com_sprintf(line, sizeof(line),
+		            "{\"ev\":\"action\",\"kind\":\"selfkill\",\"svtime\":%d,"
+		            "\"victim\":\"%s\",\"victim_slot\":%d,\"mod\":%d",
+		            svt, vEsc, victim, mod);
+	}
+	else
+	{
+		WTV_ResolveClientName(attacker, base, aName, sizeof(aName));
+		aEsc[0] = '\0';
+		WTV_JsonEscape(aEsc, sizeof(aEsc), aName);
+		Com_sprintf(line, sizeof(line),
+		            "{\"ev\":\"action\",\"kind\":\"kill\",\"svtime\":%d,"
+		            "\"attacker\":\"%s\",\"attacker_slot\":%d,"
+		            "\"victim\":\"%s\",\"victim_slot\":%d,\"mod\":%d",
+		            svt, aEsc, attacker, vEsc, victim, mod);
+	}
+	if (weap)
+	{
+		Q_strcat(line, sizeof(line), va(",\"weapon\":\"%s\"", weap));
+	}
+	Q_strcat(line, sizeof(line), "}");
+
+	WTV_QueueLine(line);
+	Com_DPrintf("wtv kill: %d -> %d (mod %d) svtime %d\n", attacker, victim, mod, svt);
+}
+
+/**
+ * @brief Called from CL_ParseSnapshot after cl.snap becomes current. Scans the
+ *        snapshot's entity events for obituaries and emits one kill/selfkill
+ *        action each, de-duplicated across the event entity's lifetime.
+ */
+void CL_WtvControl_OnSnapshot(void)
+{
+	static qboolean seen[MAX_GENTITIES];
+	int             i;
+	int             base;
+
+	if (!CL_WtvControl_Enabled() || !cl.snap.valid)
+	{
+		return;
+	}
+
+	Com_Memset(seen, 0, sizeof(seen));
+	base = WTV_PlayerCsBase();
+
+	for (i = 0; i < cl.snap.numEntities; i++)
+	{
+		const entityState_t *es = &cl.parseEntities[(cl.snap.parseEntitiesNum + i) & (MAX_PARSE_ENTITIES - 1)];
+		int                 num = es->number;
+
+		if (es->eType != ET_EVENTS + EV_OBITUARY)
+		{
+			continue;
+		}
+		if (num < 0 || num >= MAX_GENTITIES)
+		{
+			continue;
+		}
+		if (es->otherEntityNum < 0 || es->otherEntityNum >= MAX_CLIENTS)
+		{
+			continue; /* malformed victim - skip (cgame would CG_Error) */
+		}
+
+		seen[num] = qtrue;
+		if (!wtv_obitFired[num])
+		{
+			wtv_obitFired[num] = qtrue;
+			WTV_EmitKill(es->otherEntityNum, es->otherEntityNum2, es->eventParm, base);
+		}
+	}
+
+	/* re-arm entities whose obituary event has left the snapshot, so a temp
+	 * entity slot reused for a later kill fires again (mirrors cgame's
+	 * previousEvent reset on the entity leaving) */
+	for (i = 0; i < MAX_GENTITIES; i++)
+	{
+		if (wtv_obitFired[i] && !seen[i])
+		{
+			wtv_obitFired[i] = qfalse;
+		}
 	}
 }
 

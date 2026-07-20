@@ -116,6 +116,8 @@ server-time base** used to name demo segments (below), so the agent can
 map "action at svtime X" onto "segment S, offset (X − seg_start_svtime)".
 
 ```json
+{"ev":"action","kind":"kill","svtime":1200500,"attacker":"^1Foo","attacker_slot":5,"victim":"^7Bar","victim_slot":9,"mod":8,"weapon":"mp40"}
+{"ev":"action","kind":"selfkill","svtime":1200800,"victim":"^7Bar","victim_slot":9,"mod":33,"weapon":"falling"}
 {"ev":"action","kind":"objective_taken","text":"You picked up the objective!","svtime":1200345}
 {"ev":"action","kind":"revive","medic":"Doc","text":"[lon]You have been revived by [lof]Doc^7!","svtime":1201000}
 {"ev":"action","kind":"round_start","map":"oasis","svtime":1200000}
@@ -147,15 +149,53 @@ unclassifiable is emitted as `kind:"other"` with the raw text.
 `round_start` is emitted from the frame loop on the first active frame of
 each new map (independent of `cp`/`cpm`).
 
-Coverage caveat: **kill / spawn / death are delivered to cgame as *entity
-events* (`EV_OBITUARY`, etc.) inside snapshots, not as reliable
-commands**, so they are not present in this engine-visible stream. The
-`cp "Killed by X"` personal notify is the only kill-flavoured signal on
-the wire and only reaches the client it is addressed to (i.e. when the
-WolfTV client itself is the victim). Full per-kill coverage would require
-either a cgame hook or engine-side snapshot entity-event parsing, both out
-of scope for this pass. The classifier deliberately over-reports (`other`
-fallback) rather than dropping events the agent might want.
+#### Kills — sourced from snapshot entity events
+
+**Kills are NOT in the reliable command stream on the client** — they
+arrive as `EV_OBITUARY` *entity events* inside snapshots (what cgame reads
+in `CG_Obituary`). So the engine reads the same snapshot entities directly
+in `CL_WtvControl_OnSnapshot`, called from `CL_ParseSnapshot` once
+`cl.snap` becomes current. This is authoritative and needs no cgame
+changes (`cl.snap` / `entityState_t` are engine data). It supersedes the
+old keyword guessing: the `cp "Killed by X"` text is no longer classified
+as a kill (it falls through to `other`).
+
+Each obituary is a temp entity with `eType == ET_EVENTS + EV_OBITUARY`;
+the field mapping mirrors `CG_Obituary`:
+
+| entityState field | meaning                                   |
+|-------------------|-------------------------------------------|
+| `otherEntityNum`  | victim client number (absolute slot)      |
+| `otherEntityNum2` | attacker client number (or world if OOR)  |
+| `eventParm`       | means of death (`MOD_*`)                  |
+
+Emitted as:
+
+- `kind:"kill"` with `attacker`/`attacker_slot`, `victim`/`victim_slot`,
+  `mod` (numeric `MOD_*`) and, when mapped, a short `weapon` string.
+- `kind:"selfkill"` when `attacker == victim` (suicide) or the attacker is
+  the world entity (`ENTITYNUM_WORLD`, out of client range); the attacker
+  fields are omitted.
+
+`attacker_slot`/`victim_slot` are the **absolute client numbers** carried
+by the event itself. Names are resolved from the gamestate configstrings
+using the same clc.clientNum-anchored absolute-slot base as query-players
+(raw colour codes, JSON-escaped). `weapon` is a compact `MOD_*`→string
+mapping (enum-name based, so it survives `MOD_*` reordering); `mod` is
+always sent as the authoritative numeric fallback. `teamkill` is left for
+the agent to derive from slots + teams. **Bot flags are not emitted**: the
+player configstring carries no bot marker, so `attacker_bot`/`victim_bot`
+cannot be determined engine-side without fabricating them.
+
+De-duplication: an event entity persists across a few snapshots, so a
+per-entity-number "already fired" guard (mirroring cgame's
+`centity_t.previousEvent`) emits each obituary exactly once and re-arms
+when that entity number is no longer an obituary event in the snapshot.
+The guard is cleared on map change / disconnect.
+
+The `cp`/`cpm` classifier is still used for everything else (objectives,
+dynamite, construction, revive, round_end) and deliberately over-reports
+(`other` fallback) rather than dropping events the agent might want.
 
 ### Demo timeline events (`"ev":"demo"`)
 
@@ -258,6 +298,9 @@ are still written and the ring maintained.
   - `CL_Disconnect` — emits the disconnect event.
 - `src/client/cl_parse.c`
   - `CL_ParseGamestate` — emits the mapchange event.
+  - `CL_ParseSnapshot` — one `CL_WtvControl_OnSnapshot()` call once
+    `cl.snap` becomes current, to read obituary entity events into `kill`
+    actions.
   - server `disconnect` command — forwards the reason.
 - `src/client/cl_cgame.c`
   - `CL_GetServerCommand` — one `CL_WtvControl_ServerCommand()` call after
@@ -293,11 +336,15 @@ are still written and the ring maintained.
 `cl_wtvcontrol.c` is also exercised off-target by a loopback harness that
 compiles the real source with real `q_shared.c` and stubbed engine
 symbols. It feeds synthetic `cp` reliable commands and asserts the emitted
-`action` JSON (kind / svtime / extracted names / escaping), and it
-asserts the demo segment filename (svtime encoding), the `demo`
-start/stop pipeline lines, the atomic rollover, and the ring-deletion
-logic. The live `CL_Record` path (which needs real game data) is verified
-on the Windows box; here it is compile-checked and statically reviewed.
+`action` JSON (kind / svtime / extracted names / escaping); synthesizes
+snapshots carrying an `EV_OBITUARY` entity and asserts exactly one
+`kill`/`selfkill` action with correct slots, names, weapon and svtime,
+including the dedup (same event across two snapshots fires once) and the
+re-arm; and asserts the demo segment filename (svtime encoding), the
+`demo` start/stop pipeline lines, the atomic rollover, and the
+ring-deletion logic. The live `CL_Record` path (which needs real game
+data) is verified on the Windows box; here it is compile-checked and
+statically reviewed.
 
 ## Build
 
