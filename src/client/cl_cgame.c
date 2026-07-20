@@ -427,6 +427,10 @@ rescan:
 	cmd  = Cmd_Argv(0);
 	argc = Cmd_Argc();
 
+	/* Wolffiles TV - sniff the reliable server-command stream for action
+	 * events (read-only; never mutates the tokenizer). No-op unless enabled. */
+	CL_WtvControl_ServerCommand();
+
 	if (!strcmp(cmd, "disconnect"))
 	{
 		// allow server to indicate why they were disconnected

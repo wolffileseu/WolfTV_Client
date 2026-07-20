@@ -510,6 +510,7 @@ qboolean CL_WtvControl_AgentConnected(void);
 int CL_WtvControl_LastAgentMs(void);
 void CL_WtvControl_OnMapChange(const char *mapname);
 void CL_WtvControl_OnDisconnect(const char *reason);
+void CL_WtvControl_ServerCommand(void);
 
 /* Wolffiles TV - cl_wtvdirector */
 void CL_WtvDirector_Frame(void);

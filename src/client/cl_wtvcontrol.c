@@ -119,6 +119,11 @@ static int  wtv_lastReportedPercent = -1;
 
 static char wtv_following[WTV_FOLLOW_LEN] = { 0 };
 
+/* Server-time base, shared by action events and demo segment naming so the
+ * agent can map "action at svtime X" onto "segment S". Updated whenever a
+ * valid snapshot is current; otherwise the last known value is reused. */
+static int wtv_lastServerTime = 0;
+
 /* Rolling FPS average from cls.realFrametime */
 #define WTV_FPS_SAMPLES 32
 static int wtv_fpsSamples[WTV_FPS_SAMPLES];
@@ -147,6 +152,21 @@ qboolean CL_WtvControl_AgentConnected(void)
 qboolean CL_WtvControl_Enabled(void)
 {
 	return (qboolean)(wtv_initialized && cl_wtvPort && cl_wtvPort->integer > 0);
+}
+
+/**
+ * @brief Current server time in ms, the common base for action events and demo
+ *        segment names. Uses cl.snap.serverTime when a valid snapshot is
+ *        current, otherwise the last value seen (so events emitted between
+ *        snapshots still carry a monotonic-ish timestamp).
+ */
+static int WTV_ServerTime(void)
+{
+	if (cls.state == CA_ACTIVE && cl.snap.valid)
+	{
+		wtv_lastServerTime = cl.snap.serverTime;
+	}
+	return wtv_lastServerTime;
 }
 
 /*
@@ -958,6 +978,280 @@ static void WTV_SendPlayers(int id)
 
 	Q_strcat(reply, sizeof(reply), "]}");
 	WTV_QueueLine(reply);
+}
+
+/*
+================================================================================
+Action events (PART 1)
+
+The engine cannot see cgame's obituary/objective formatting, so - exactly like
+the server-side Tracker keys on "Kill:"/"ws " log lines - we sniff the reliable
+server-command stream engine-side (via CL_GetServerCommand, see
+CL_WtvControl_ServerCommand). The richest engine-visible notify channel is the
+reliable "cp" (center print) / "cpm" (popup) commands: the game sends objective,
+dynamite, construction, revive and "Killed by" text through them
+(trap_SendServerCommand(..., "cp \"...\"")). We classify that text by keyword
+into the action kinds and, when we cannot classify it, emit kind "other" with
+the raw text so the agent can keyword-classify later.
+
+Note on coverage: kill/spawn/death are delivered to cgame as *entity events*
+(EV_OBITUARY etc.) inside snapshots, not as reliable commands, so they are not
+present in this engine-visible stream. The "cp \"Killed by X\"" personal notify
+is the only kill-flavoured signal on the wire and only reaches the client it is
+addressed to. See docs/PATCHES-WTV.md for the full verb list keyed on.
+================================================================================
+*/
+
+/**
+ * @brief Emit one action event line. kind is required; up to two optional
+ *        key/value string fields (escaped) and an optional raw "text" field are
+ *        included. svtime is always appended. Fire-and-forget: WTV_QueueLine
+ *        drops silently if no agent is connected.
+ */
+static void WTV_Action(const char *kind,
+                       const char *k1, const char *v1,
+                       const char *k2, const char *v2,
+                       const char *rawText)
+{
+	char body[1400];
+	char esc[1024];
+	int  svt = WTV_ServerTime();
+
+	Com_sprintf(body, sizeof(body), "{\"ev\":\"action\",\"kind\":\"%s\"", kind);
+	if (k1 && v1 && v1[0])
+	{
+		esc[0] = '\0';
+		WTV_JsonEscape(esc, sizeof(esc), v1);
+		Q_strcat(body, sizeof(body), va(",\"%s\":\"%s\"", k1, esc));
+	}
+	if (k2 && v2 && v2[0])
+	{
+		esc[0] = '\0';
+		WTV_JsonEscape(esc, sizeof(esc), v2);
+		Q_strcat(body, sizeof(body), va(",\"%s\":\"%s\"", k2, esc));
+	}
+	if (rawText && rawText[0])
+	{
+		esc[0] = '\0';
+		WTV_JsonEscape(esc, sizeof(esc), rawText);
+		Q_strcat(body, sizeof(body), va(",\"text\":\"%s\"", esc));
+	}
+	Q_strcat(body, sizeof(body), va(",\"svtime\":%d}", svt));
+
+	WTV_QueueLine(body);
+	Com_DPrintf("wtv action: %s svtime %d\n", kind, svt);
+}
+
+/**
+ * @brief Copy the substring of clean that follows the (case-insensitive) marker
+ *        into out, trimming surrounding whitespace and trailing punctuation.
+ *        Best-effort name extraction from freeform notify text (colour codes
+ *        already stripped by the caller).
+ */
+static void WTV_ExtractAfter(const char *clean, const char *marker, char *out, size_t outSize)
+{
+	const char *p = Q_stristr(clean, marker);
+	size_t      o = 0;
+
+	out[0] = '\0';
+	if (!p)
+	{
+		return;
+	}
+	p += strlen(marker);
+	while (*p == ' ' || *p == '\t')
+	{
+		p++;
+	}
+	while (*p && o + 1 < outSize)
+	{
+		out[o++] = *p++;
+	}
+	out[o] = '\0';
+	while (o > 0 && (out[o - 1] == '!' || out[o - 1] == '.' || out[o - 1] == ' '
+	                 || out[o - 1] == '\t' || out[o - 1] == '"' || out[o - 1] == ':'
+	                 || out[o - 1] == ')' || out[o - 1] == '\n' || out[o - 1] == '\r'))
+	{
+		out[--o] = '\0';
+	}
+}
+
+/**
+ * @brief Remove every occurrence of a fixed token from str in place.
+ */
+static void WTV_StripToken(char *str, const char *token)
+{
+	size_t tlen = strlen(token);
+	char   *src = str, *dst = str;
+
+	if (!tlen)
+	{
+		return;
+	}
+	while (*src)
+	{
+		if (!Q_strncmp(src, token, tlen))
+		{
+			src += tlen;
+		}
+		else
+		{
+			*dst++ = *src++;
+		}
+	}
+	*dst = '\0';
+}
+
+/**
+ * @brief Classify a reliable notify/print string (from "cp"/"cpm") into an
+ *        action event. Names are extracted best-effort (colour-stripped) while
+ *        the full raw text (with colour codes) always rides along in "text".
+ */
+static void WTV_ClassifyNotify(const char *raw)
+{
+	char clean[512];
+	char name[128];
+
+	if (!raw || !raw[0])
+	{
+		return;
+	}
+	Q_strncpyz(clean, raw, sizeof(clean));
+	Q_CleanStr(clean); /* strip ^x colour codes for keyword matching */
+
+	/* strip ET localization markers so keyword matches and extracted names are
+	 * not polluted by "[lon]"/"[lof]"/"[lc]" wrappers */
+	WTV_StripToken(clean, "[lon]");
+	WTV_StripToken(clean, "[lof]");
+	WTV_StripToken(clean, "[lc]");
+
+	/* --- revive --- */
+	if (Q_stristr(clean, "revived by"))
+	{
+		WTV_ExtractAfter(clean, "revived by", name, sizeof(name));
+		WTV_Action("revive", "medic", name, NULL, NULL, raw);
+		return;
+	}
+	if (Q_stristr(clean, "have revived") || Q_stristr(clean, "you revived"))
+	{
+		WTV_ExtractAfter(clean, "revived", name, sizeof(name));
+		WTV_Action("revive", "target", name, NULL, NULL, raw);
+		return;
+	}
+
+	/* --- kill (personal "Killed by X" notify) --- */
+	if (Q_stristr(clean, "killed by"))
+	{
+		WTV_ExtractAfter(clean, "killed by", name, sizeof(name));
+		WTV_Action("kill", "attacker", name, NULL, NULL, raw);
+		return;
+	}
+
+	/* --- dynamite / landmine --- */
+	if (Q_stristr(clean, "dynamite") || Q_stristr(clean, "landmine"))
+	{
+		if (Q_stristr(clean, "defused") || Q_stristr(clean, "disarmed"))
+		{
+			WTV_Action("dynamite_defuse", NULL, NULL, NULL, NULL, raw);
+			return;
+		}
+		if (Q_stristr(clean, "explod") || Q_stristr(clean, "destroyed"))
+		{
+			WTV_Action("dynamite_explode", NULL, NULL, NULL, NULL, raw);
+			return;
+		}
+		if (Q_stristr(clean, "armed") || Q_stristr(clean, "planted") || Q_stristr(clean, "is set"))
+		{
+			WTV_Action("dynamite_plant", NULL, NULL, NULL, NULL, raw);
+			return;
+		}
+	}
+
+	/* --- objective / flag / documents / gold --- */
+	if (Q_stristr(clean, "objective") || Q_stristr(clean, "documents")
+	    || Q_stristr(clean, "gold") || Q_stristr(clean, "flag"))
+	{
+		if (Q_stristr(clean, "returned"))
+		{
+			WTV_Action("objective_return", NULL, NULL, NULL, NULL, raw);
+			return;
+		}
+		if (Q_stristr(clean, "secured"))
+		{
+			WTV_Action("objective_secured", NULL, NULL, NULL, NULL, raw);
+			return;
+		}
+		if (Q_stristr(clean, "captured") || Q_stristr(clean, "checkpoint"))
+		{
+			WTV_Action("checkpoint", NULL, NULL, NULL, NULL, raw);
+			return;
+		}
+		if (Q_stristr(clean, "stole") || Q_stristr(clean, "taken")
+		    || Q_stristr(clean, "picked up") || Q_stristr(clean, "have the")
+		    || Q_stristr(clean, "have taken") || Q_stristr(clean, "grabbed"))
+		{
+			WTV_Action("objective_taken", NULL, NULL, NULL, NULL, raw);
+			return;
+		}
+		/* objective-flavoured but unclassified -> let the agent decide */
+		WTV_Action("other", NULL, NULL, NULL, NULL, raw);
+		return;
+	}
+
+	/* --- construction (MG nest / command post built or destroyed) --- */
+	if (Q_stristr(clean, "constructed") || Q_stristr(clean, "command post")
+	    || Q_stristr(clean, "has been built") || Q_stristr(clean, "has been destroyed")
+	    || (Q_stristr(clean, "mg") && Q_stristr(clean, "nest")))
+	{
+		WTV_Action("construction", NULL, NULL, NULL, NULL, raw);
+		return;
+	}
+
+	/* --- checkpoint / capture (non-flag wording) --- */
+	if (Q_stristr(clean, "captured") || Q_stristr(clean, "checkpoint"))
+	{
+		WTV_Action("checkpoint", NULL, NULL, NULL, NULL, raw);
+		return;
+	}
+
+	/* --- round end --- */
+	if (Q_stristr(clean, "wins") || Q_stristr(clean, "win!")
+	    || Q_stristr(clean, "timelimit") || Q_stristr(clean, "time limit")
+	    || Q_stristr(clean, "round over") || Q_stristr(clean, "map is over"))
+	{
+		WTV_Action("round_end", NULL, NULL, NULL, NULL, raw);
+		return;
+	}
+
+	/* --- anything else we could see but not classify --- */
+	WTV_Action("other", NULL, NULL, NULL, NULL, raw);
+}
+
+/**
+ * @brief Called from CL_GetServerCommand for every reliable server command,
+ *        after Cmd_TokenizeString. Reads Cmd_Argv only (never mutates the
+ *        tokenizer). Enabled-gated so cl_wtvPort 0 is a strict no-op.
+ */
+void CL_WtvControl_ServerCommand(void)
+{
+	const char *verb;
+
+	if (!CL_WtvControl_Enabled())
+	{
+		return;
+	}
+	verb = Cmd_Argv(0);
+	if (!verb[0])
+	{
+		return;
+	}
+
+	/* "cp" = center print, "cpm" = popup message: the notify/announce channel
+	 * that carries objective, dynamite, construction, revive and death text. */
+	if (!Q_stricmp(verb, "cp") || !Q_stricmp(verb, "cpm"))
+	{
+		WTV_ClassifyNotify(Cmd_Argv(1));
+	}
 }
 
 /*
