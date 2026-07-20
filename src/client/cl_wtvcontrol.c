@@ -93,6 +93,12 @@ typedef enum
 static cvar_t *cl_wtvPort     = NULL;
 static cvar_t *cl_wtvToken    = NULL;
 
+/* Continuous demo recording (PART 2) - all inert unless cl_wtvPort > 0 */
+static cvar_t *cl_wtvDemo     = NULL; /* 1 = enable continuous recording */
+static cvar_t *cl_wtvDemoSecs = NULL; /* segment length in seconds */
+static cvar_t *cl_wtvDemoDir  = NULL; /* subdir under fs_homepath/fs_game */
+static cvar_t *cl_wtvDemoKeep = NULL; /* ring size: newest N segments kept */
+
 static qboolean wtv_initialized = qfalse;
 
 #ifdef _WIN32
@@ -123,6 +129,21 @@ static char wtv_following[WTV_FOLLOW_LEN] = { 0 };
  * agent can map "action at svtime X" onto "segment S". Updated whenever a
  * valid snapshot is current; otherwise the last known value is reused. */
 static int wtv_lastServerTime = 0;
+
+/* Continuous demo recording state (PART 2) */
+static qboolean wtv_demoRecording      = qfalse;
+static char     wtv_demoFile[MAX_QPATH]  = { 0 }; /* current segment basename */
+static char     wtv_demoPath[MAX_OSPATH] = { 0 }; /* dir/basename relative to fs_game */
+static char     wtv_demoMap[MAX_QPATH]   = { 0 }; /* map of the current segment */
+static int      wtv_demoSegStartSvTime   = 0;
+static int      wtv_demoSegStartMs       = 0;
+
+/* round_start edge detection: last map we announced a round for */
+static char wtv_roundMap[MAX_QPATH] = { 0 };
+
+/* forward decls (demo control is used by the map-change/disconnect hooks, which
+ * are defined earlier in this file than the demo implementation) */
+static void WTV_DemoStop(void);
 
 /* Rolling FPS average from cls.realFrametime */
 #define WTV_FPS_SAMPLES 32
@@ -789,6 +810,15 @@ void CL_WtvControl_OnMapChange(const char *mapname)
 	/* clear per-map follow state - new gamestate means new session/player pool */
 	wtv_following[0] = '\0';
 
+	/* A new gamestate ends the current segment; recording resumes on the next
+	 * active frame with the new map's server-time base. Re-arm round_start so
+	 * the new round is announced when it goes active. */
+	if (wtv_demoRecording)
+	{
+		WTV_DemoStop();
+	}
+	wtv_roundMap[0] = '\0';
+
 	if (wtv_clientSock == INVALID_SOCKET)
 	{
 		return;
@@ -809,6 +839,13 @@ void CL_WtvControl_OnDisconnect(const char *reason)
 	char reasonEsc[256];
 
 	wtv_following[0] = '\0';
+
+	/* Stop any active segment cleanly (independent of an agent being present). */
+	if (wtv_demoRecording)
+	{
+		WTV_DemoStop();
+	}
+	wtv_roundMap[0] = '\0';
 
 	if (wtv_clientSock == INVALID_SOCKET)
 	{
@@ -1256,6 +1293,297 @@ void CL_WtvControl_ServerCommand(void)
 
 /*
 ================================================================================
+Continuous demo recording (PART 2)
+
+While cl_wtvDemo is set and the client is CA_ACTIVE we record the game into
+fixed-length demo segments with no gaps: every cl_wtvDemoSecs the current demo
+is stopped and the next started within the SAME frame (WTV_DemoRoll), driving
+CL_Record/CL_StopRecord_f directly so the rollover is synchronous. Each segment
+is named wtv_<map>_<segStartSvTime>.<demoext> so the agent can seek by server
+time, and a ring of the newest cl_wtvDemoKeep segments is kept on disk.
+================================================================================
+*/
+
+/**
+ * @brief Real demo extension for this protocol, e.g. "dm_84". Detected from
+ *        DEMOEXT + PROTOCOL_VERSION rather than hardcoded.
+ */
+static const char *WTV_DemoExt(void)
+{
+	static char ext[16];
+	Com_sprintf(ext, sizeof(ext), "%s%d", DEMOEXT, PROTOCOL_VERSION);
+	return ext;
+}
+
+/**
+ * @brief Sanitise a map name for use in a filename (keep alnum, '_' and '-').
+ */
+static void WTV_SanitizeMap(const char *src, char *dest, size_t destSize)
+{
+	size_t o = 0;
+
+	while (src && *src && o + 1 < destSize)
+	{
+		char c = *src++;
+		if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+		    || (c >= '0' && c <= '9') || c == '_' || c == '-')
+		{
+			dest[o++] = c;
+		}
+	}
+	if (o == 0 && destSize > 1)
+	{
+		dest[o++] = 'x';
+	}
+	dest[o] = '\0';
+}
+
+/**
+ * @brief Parse the trailing <svtime> encoded in a segment basename
+ *        wtv_<map>_<svtime>.<ext>. Returns -1 if it does not match.
+ */
+static int WTV_DemoNameSvTime(const char *name)
+{
+	const char *dot;
+	const char *us;
+	const char *p;
+
+	if (Q_strncmp(name, "wtv_", 4) != 0)
+	{
+		return -1;
+	}
+	dot = strrchr(name, '.');
+	if (!dot)
+	{
+		return -1;
+	}
+	/* last '_' before the extension delimits the svtime field */
+	us = NULL;
+	for (p = name; p < dot; p++)
+	{
+		if (*p == '_')
+		{
+			us = p;
+		}
+	}
+	if (!us || us + 1 >= dot)
+	{
+		return -1;
+	}
+	for (p = us + 1; p < dot; p++)
+	{
+		if (*p < '0' || *p > '9')
+		{
+			return -1;
+		}
+	}
+	return atoi(us + 1);
+}
+
+/**
+ * @brief Enforce the segment ring: keep only the cl_wtvDemoKeep newest segments
+ *        (by the svtime encoded in the name) in cl_wtvDemoDir, delete the rest.
+ */
+static void WTV_DemoRing(void)
+{
+	const char *dir;
+	char        ext[16];
+	char        **files;
+	int         numFiles = 0;
+	int         keep;
+	int         i, j;
+
+	keep = cl_wtvDemoKeep ? cl_wtvDemoKeep->integer : 10;
+	if (keep < 1)
+	{
+		keep = 1;
+	}
+
+	dir = cl_wtvDemoDir ? cl_wtvDemoDir->string : "wtvdemos";
+	if (!dir[0])
+	{
+		dir = "wtvdemos";
+	}
+	Com_sprintf(ext, sizeof(ext), ".%s", WTV_DemoExt());
+
+	files = FS_ListFiles(dir, ext, &numFiles);
+	if (!files || numFiles <= keep)
+	{
+		if (files)
+		{
+			FS_FreeFileList(files);
+		}
+		return;
+	}
+
+	/* selection sort by encoded svtime, newest (largest) first */
+	for (i = 0; i < numFiles - 1; i++)
+	{
+		int best = i;
+		for (j = i + 1; j < numFiles; j++)
+		{
+			if (WTV_DemoNameSvTime(files[j]) > WTV_DemoNameSvTime(files[best]))
+			{
+				best = j;
+			}
+		}
+		if (best != i)
+		{
+			char *tmp = files[i];
+			files[i]    = files[best];
+			files[best] = tmp;
+		}
+	}
+
+	/* delete everything past the newest `keep` */
+	for (i = keep; i < numFiles; i++)
+	{
+		char rel[MAX_OSPATH];
+		Com_sprintf(rel, sizeof(rel), "%s/%s", dir, files[i]);
+		Com_DPrintf("wtv demo: ring deleting %s\n", rel);
+		FS_Delete(rel);
+	}
+
+	FS_FreeFileList(files);
+}
+
+/**
+ * @brief Stop the current segment (if any). Safe to call when not recording.
+ */
+static void WTV_DemoStop(void)
+{
+	int endSvTime;
+
+	if (!wtv_demoRecording)
+	{
+		return;
+	}
+	endSvTime = WTV_ServerTime();
+
+	if (clc.demo.recording)
+	{
+		CL_StopRecord_f();
+	}
+	wtv_demoRecording = qfalse;
+
+	Com_DPrintf("wtv demo: stop %s (svtime %d..%d)\n",
+	            wtv_demoFile, wtv_demoSegStartSvTime, endSvTime);
+	WTV_DemoRing();
+}
+
+/**
+ * @brief Start a new segment for the current map at the current server time.
+ *        Drives CL_Record directly. No-op if not CA_ACTIVE.
+ */
+static void WTV_DemoStartSegment(void)
+{
+	char        map[MAX_QPATH];
+	char        safeMap[MAX_QPATH];
+	const char *dir;
+	int         svt;
+
+	if (cls.state != CA_ACTIVE || !cl.snap.valid)
+	{
+		return;
+	}
+
+	/* never stack two engine recordings */
+	if (clc.demo.recording)
+	{
+		CL_StopRecord_f();
+	}
+
+	svt = WTV_ServerTime();
+	WTV_CurrentMap(map, sizeof(map));
+	WTV_SanitizeMap(map, safeMap, sizeof(safeMap));
+
+	dir = cl_wtvDemoDir ? cl_wtvDemoDir->string : "wtvdemos";
+	if (!dir[0])
+	{
+		dir = "wtvdemos";
+	}
+
+	Com_sprintf(wtv_demoFile, sizeof(wtv_demoFile), "wtv_%s_%d.%s", safeMap, svt, WTV_DemoExt());
+	Com_sprintf(wtv_demoPath, sizeof(wtv_demoPath), "%s/%s", dir, wtv_demoFile);
+	Q_strncpyz(wtv_demoMap, map, sizeof(wtv_demoMap));
+	wtv_demoSegStartSvTime = svt;
+	wtv_demoSegStartMs     = Com_Milliseconds();
+
+	CL_Record(wtv_demoPath);
+	if (!clc.demo.recording)
+	{
+		Com_DPrintf("wtv demo: CL_Record failed for %s\n", wtv_demoPath);
+		return;
+	}
+	/* CL_Record copies its file-static demoName into cl_demofilename; correct it */
+	Cvar_Set("cl_demofilename", wtv_demoFile);
+
+	wtv_demoRecording = qtrue;
+	Com_DPrintf("wtv demo: start %s (svtime %d)\n", wtv_demoPath, svt);
+	WTV_DemoRing();
+}
+
+/**
+ * @brief Atomic rollover within one frame: stop the current segment, start the
+ *        next one immediately so there is no lost-frame gap.
+ */
+static void WTV_DemoRoll(void)
+{
+	WTV_DemoStop();
+	WTV_DemoStartSegment();
+}
+
+/**
+ * @brief Per-frame demo driver. Starts recording on entering a map, rolls over
+ *        every cl_wtvDemoSecs, and stops cleanly when disabled/inactive. Also
+ *        emits the round_start action on the first active frame of a new map.
+ */
+static void WTV_DemoFrame(void)
+{
+	int secs;
+
+	/* round_start edge: first valid active frame on a new map */
+	if (cls.state == CA_ACTIVE && cl.snap.valid)
+	{
+		char map[MAX_QPATH];
+		WTV_CurrentMap(map, sizeof(map));
+		if (map[0] && Q_stricmp(map, wtv_roundMap) != 0)
+		{
+			Q_strncpyz(wtv_roundMap, map, sizeof(wtv_roundMap));
+			WTV_Action("round_start", "map", map, NULL, NULL, NULL);
+		}
+	}
+
+	/* recording gate */
+	if (!cl_wtvDemo || !cl_wtvDemo->integer
+	    || cls.state != CA_ACTIVE || !cl.snap.valid)
+	{
+		if (wtv_demoRecording)
+		{
+			WTV_DemoStop();
+		}
+		return;
+	}
+
+	if (!wtv_demoRecording)
+	{
+		WTV_DemoStartSegment();
+		return;
+	}
+
+	secs = cl_wtvDemoSecs ? cl_wtvDemoSecs->integer : 120;
+	if (secs < 5)
+	{
+		secs = 5; /* guard against pathologically short segments */
+	}
+	if (Com_Milliseconds() - wtv_demoSegStartMs >= secs * 1000)
+	{
+		WTV_DemoRoll();
+	}
+}
+
+/*
+================================================================================
 Command dispatch
 ================================================================================
 */
@@ -1553,6 +1881,14 @@ void CL_WtvControl_Init(void)
 	cl_wtvToken = Cvar_Get("cl_wtvToken", "",   CVAR_INIT);
 	Cvar_Get("cl_wtvTitle", "", CVAR_INIT); /* consumed by sdl_glimp.c */
 
+	/* Continuous demo recording cvars (PART 2). Registered unconditionally so
+	 * they archive, but every demo code path is gated behind
+	 * CL_WtvControl_Enabled(), so cl_wtvPort 0 remains a strict no-op. */
+	cl_wtvDemo     = Cvar_Get("cl_wtvDemo",     "0",        CVAR_ARCHIVE);
+	cl_wtvDemoSecs = Cvar_Get("cl_wtvDemoSecs", "120",      CVAR_ARCHIVE);
+	cl_wtvDemoDir  = Cvar_Get("cl_wtvDemoDir",  "wtvdemos", CVAR_ARCHIVE);
+	cl_wtvDemoKeep = Cvar_Get("cl_wtvDemoKeep", "10",       CVAR_ARCHIVE);
+
 	if (cl_wtvPort->integer <= 0 || cl_wtvPort->integer > 65535)
 	{
 		return; /* feature disabled, strict no-op for normal players */
@@ -1623,6 +1959,10 @@ void CL_WtvControl_Frame(void)
 	WTV_SampleFps();
 
 	WTV_TryAccept();
+
+	/* Continuous demo recording runs independently of any connected agent;
+	 * pipeline announcements are simply dropped when nobody is listening. */
+	WTV_DemoFrame();
 
 	if (wtv_clientSock != INVALID_SOCKET)
 	{
