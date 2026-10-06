@@ -291,7 +291,7 @@ void CON_Init(void)
 #ifdef DEDICATED
 	SetConsoleTitle(va("%s Dedicated Server Console", ET_VERSION));
 #else
-	SetConsoleTitle(va("%s Client Console", ET_VERSION));
+	SetConsoleTitle(va("%s Client Console", WOLFTV_BANNER));
 #endif
 
 	// make cursor invisible

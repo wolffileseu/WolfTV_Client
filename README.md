@@ -1,3 +1,28 @@
+WolfTV
+======
+
+**WolfTV 1.0.0 — based on [ET: Legacy](https://github.com/etlegacy/etlegacy) 2.83.2, licensed under the GPLv3.**
+
+WolfTV is a fork of the ET: Legacy client used by the wolffiles.eu WolfTV spectator/broadcast setup.
+All original copyright and license notices are retained (see [COPYING.txt](COPYING.txt) and the LICENSE
+section below); the ET: Legacy documentation that follows still applies to the engine.
+
+What is different from upstream ET: Legacy:
+
+* The client binary is **`wolftv` / `wolftv.exe`** (upstream: `etl` / `etl.exe`).
+* Window title is "WolfTV"; banner/console show `WolfTV 1.0.0 (based on ET:Legacy 2.83.2, GPLv3)`.
+* Engine contracts are unchanged: `etmain`, `legacy` and other `fs_game` dirs, pk3 names, cvar names,
+  homepath and the `etVersion` string reported to servers still use the ET: Legacy names.
+* `wtv:` commits add the WolfTV agent integration (query/action/demo features).
+
+> **Agent config:** the WolfTV agent (separate repo) starts the client by executable name via
+> `et_path` / `et_exe_name`. Since the rename this must point to `wolftv.exe` — an agent still
+> configured for `etl.exe` will not find the client.
+
+Original game assets (`pak0.pk3` etc.) are not part of this repository and must never be committed.
+
+---
+
 ET: Legacy [![CI](https://github.com/etlegacy/etlegacy/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/etlegacy/etlegacy/actions/workflows/ci.yml?query=branch%3Amaster) [![ETLBuild](https://github.com/etlegacy/etlegacy/actions/workflows/build.yml/badge.svg?branch=master)](https://github.com/etlegacy/etlegacy/actions/workflows/build.yml) [![etlegacy](https://snapcraft.io/etlegacy/badge.svg)](https://snapcraft.io/etlegacy)  [![Analysis status](https://scan.coverity.com/projects/1160/badge.svg)](https://scan.coverity.com/projects/1160)  
 [![chat](https://img.shields.io/discord/260750790203932672.svg?logo=discord)](https://discord.gg/UBAZFys)
 ==========

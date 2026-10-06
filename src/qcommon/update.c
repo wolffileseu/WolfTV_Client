@@ -39,7 +39,7 @@
 #else
 #include "../client/client.h"
 #define upd cls.download
-#define gamebin "etl"
+#define gamebin "wolftv"
 #endif
 
 #ifdef _WIN32

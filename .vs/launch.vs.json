@@ -5,8 +5,8 @@
     {
       "type": "default",
       "project": "CMakeLists.txt",
-      "projectTarget": "etl.exe",
-      "name": "etl.exe",
+      "projectTarget": "wolftv.exe",
+      "name": "wolftv.exe",
       "args": [
         "+set",
         "developer",

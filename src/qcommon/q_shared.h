@@ -49,8 +49,11 @@
 #define PRODUCT_NAME            "etlegacy"
 #define PRODUCT_LABEL           "ET Legacy"
 #define PRODUCT_URL             "https://www.etlegacy.com"
-#define CLIENT_WINDOW_TITLE     PRODUCT_LABEL
-#define CLIENT_WINDOW_MIN_TITLE PRODUCT_LABEL
+// WolfTV: human-facing product name only. PRODUCT_NAME/PRODUCT_LABEL stay
+// untouched - they feed homepath dirs and the etVersion string mods/servers parse.
+#define WOLFTV_LABEL            "WolfTV"
+#define CLIENT_WINDOW_TITLE     WOLFTV_LABEL
+#define CLIENT_WINDOW_MIN_TITLE WOLFTV_LABEL
 
 /* MODNAME/MODURL are provided by CMake compile definitions. */
 #ifndef MODNAME

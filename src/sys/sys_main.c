@@ -1013,6 +1013,9 @@ void Sys_ParseArgsDrawBanner(FILE *stream)
 	if (!alreadyDrawn)
 	{
 		alreadyDrawn = qtrue;
+#ifndef DEDICATED
+		fprintf(stream, "  %s\n\n", WOLFTV_BANNER);
+#else
 		fprintf(stream,
 		        "  ███████╗████████╗   ██╗     ███████╗ ██████╗  █████╗  ██████╗██╗   ██╗\n"
 		        "  ██╔════╝╚══██╔══╝██╗██║     ██╔════╝██╔════╝ ██╔══██╗██╔════╝╚██╗ ██╔╝\n"
@@ -1020,13 +1023,12 @@ void Sys_ParseArgsDrawBanner(FILE *stream)
 		        "  ██╔══╝     ██║   ██╗██║     ██╔══╝  ██║   ██║██╔══██║██║       ╚██╔╝\n"
 		        "  ███████╗   ██║   ╚═╝███████╗███████╗╚██████╔╝██║  ██║╚██████╗   ██║\n"
 		        "  ╚══════╝   ╚═╝      ╚══════╝╚══════╝ ╚═════╝ ╚═╝  ╚═╝ ╚═════╝   ╚═╝\n"
-#ifdef DEDICATED
 		        "    Dedicated Server\n"
-#endif
 		        "    Version: %s\n"
 		        "\n",
 		        PRODUCT_VERSION_STR
 		        );
+#endif
 	}
 }
 
@@ -1037,7 +1039,7 @@ void Sys_ParseArgsShowHelpAndExit(int ret)
 	fprintf(stream,
 	        "Usage:\n"
 #ifndef DEDICATED
-	        "  <etl-bin> [option]* [--] [launch options]*\n"
+	        "  <wolftv-bin> [option]* [--] [launch options]*\n"
 #else
 	        "  <etlded-bin> [option]* [--] [launch options]*\n"
 #endif
@@ -1055,9 +1057,9 @@ void Sys_ParseArgsShowHelpAndExit(int ret)
 	        "\n"
 	        "Examples:\n"
 #ifndef DEDICATED
-	        "  <etl-bin> +connect 127.0.0.1:27960 +exec my_localhost_server_config.cfg\n"
-	        "  <etl-bin> +devmap radar\n"
-	        "  <etl-bin> --title ETLOther -- +set fs_homepath my_other_homepath +sv_pure 0\n"
+	        "  <wolftv-bin> +connect 127.0.0.1:27960 +exec my_localhost_server_config.cfg\n"
+	        "  <wolftv-bin> +devmap radar\n"
+	        "  <wolftv-bin> --title WolfTVOther -- +set fs_homepath my_other_homepath +sv_pure 0\n"
 #else
 	        "  <etlded-bin> +dedicated 1 +sv_hostname 'WolfLANServer' +map radar\n"
 	        "  <etlded-bin> +dedicated 2 +sv_hostname 'WolfInternetServer' +set net_port 27960 +map radar\n"
@@ -1134,6 +1136,7 @@ void Sys_ParseArgs(int argc, char **argv)
 #ifdef DEDICATED
 			fprintf(stdout, "%s %s dedicated server (%s)\n", Q3_VERSION, CPUSTRING, __DATE__);
 #else
+			fprintf(stdout, "%s\n", WOLFTV_BANNER);
 			fprintf(stdout, "Client: %s\n", ET_VERSION);
 			fprintf(stdout, "Masked as: " FAKE_VERSION "\n");
 #endif

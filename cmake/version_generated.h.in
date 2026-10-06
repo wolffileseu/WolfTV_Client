@@ -14,6 +14,9 @@
 #define ETL_BUILD_TIME "@ETL_CMAKE_BUILD_TIME@ UTC"
 #define ETL_BUILD_FEATURES "@ETL_COMPILE_FEATURES@"
 #define ETL_BUILD_VERSION_ID "@ETL_UID@"
+#define WTV_BUILD_VERSION "@WOLFTV_VERSION@"
+#define WTV_BUILD_BASE_ETL_VERSION "@WOLFTV_BASE_ETL_VERSION@"
+#define WTV_BUILD_BASED_ON "Based on ET: Legacy @WOLFTV_BASE_ETL_VERSION@ (GPLv3)"
 
 /* Legacy aliases retained for resources, menu scripts and existing code paths. */
 #ifndef ETLEGACY_VERSION

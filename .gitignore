@@ -13,6 +13,10 @@ etmain/ui/git_version.h
 /.cache
 .upstream-remote-branch
 
+# WolfTV: original W:ET game assets (pak0-2.pk3, mp_bin.pk3, ...) are EULA-covered
+# and must never be committed
+*.pk3
+
 #
 # OS specific
 #

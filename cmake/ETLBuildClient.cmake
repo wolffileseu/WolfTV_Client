@@ -9,11 +9,11 @@ if(WIN32)
 elseif(APPLE)
 	# These are vars used in the misc/Info.plist template file
 	# See set_target_properties( ... MACOSX_BUNDLE_INFO_PLIST ...)
-	set(MACOSX_BUNDLE_INFO_STRING            "ET: Legacy")
+	set(MACOSX_BUNDLE_INFO_STRING            "WolfTV")
 	set(MACOSX_BUNDLE_ICON_FILE              "etl.icns")
 	set(MACOSX_BUNDLE_GUI_IDENTIFIER         "com.etlegacy.etl")
 	set(MACOSX_BUNDLE_LONG_VERSION_STRING    "${ETL_CMAKE_VERSION}")
-	set(MACOSX_BUNDLE_BUNDLE_NAME            "ET Legacy")
+	set(MACOSX_BUNDLE_BUNDLE_NAME            "WolfTV")
 	set(MACOSX_BUNDLE_SHORT_VERSION_STRING   "${ETL_CMAKE_VERSION_SHORT}")
 	set(MACOSX_BUNDLE_COPYRIGHT              "etlegacy.com")
 
@@ -25,10 +25,10 @@ elseif(APPLE)
 	# Create the .app bundle
 	add_executable(etl MACOSX_BUNDLE ${COMMON_SRC} ${CLIENT_SRC} ${PLATFORM_SRC} ${PLATFORM_CLIENT_SRC} ${MACOSX_RESOURCES})
 	set_target_properties(etl PROPERTIES
-			OUTPUT_NAME "ET Legacy"
+			OUTPUT_NAME "WolfTV"
 			XCODE_ATTRIBUTE_ENABLE_HARDENED_RUNTIME TRUE
-			XCODE_ATTRIBUTE_EXECUTABLE_NAME "etl"
-			MACOSX_BUNDLE_EXECUTABLE_NAME "etl"
+			XCODE_ATTRIBUTE_EXECUTABLE_NAME "wolftv"
+			MACOSX_BUNDLE_EXECUTABLE_NAME "wolftv"
 	)
 elseif(ANDROID)
 	add_library(etl SHARED ${COMMON_SRC} ${CLIENT_SRC} ${PLATFORM_SRC} ${PLATFORM_CLIENT_SRC})
@@ -62,6 +62,12 @@ set_target_properties(etl PROPERTIES
 	RUNTIME_OUTPUT_DIRECTORY_RELEASE "${ETL_OUTPUT_DIR}"
 	MACOSX_BUNDLE_INFO_PLIST ${CMAKE_SOURCE_DIR}/misc/Info.plist
 )
+
+# WolfTV: produced client binary is wolftv(.exe); the CMake target stays "etl".
+# Android keeps libetl.so - the Java activity loads it by that name.
+if(NOT APPLE AND NOT ANDROID)
+	set_target_properties(etl PROPERTIES OUTPUT_NAME "wolftv")
+endif()
 
 if((UNIX OR ETL_ARM) AND NOT APPLE AND NOT ANDROID)
 	set_target_properties(etl PROPERTIES SUFFIX "${BIN_SUFFIX}")
