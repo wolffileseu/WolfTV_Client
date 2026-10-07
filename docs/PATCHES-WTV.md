@@ -9,8 +9,16 @@ Shipped as the **WolfTV** product (exe `wolftv.exe`). The rebrand is
 user-visible only: the internal identifiers keep their historical `wtv`
 naming (`cl_wtv*` cvars, `CL_WtvControl_*` functions, `cl_wtvcontrol.c`,
 and every wire-protocol field name are unchanged). The only wire change
-is the hello `version` value, which now carries the product version
-string `WolfTV 1.0.0`; the protocol `proto` number stays `1`.
+is the hello `version` value, which carries the product version string
+`WolfTV <WOLFTV_VERSION>` (currently `WolfTV 1.1.0`, taken from
+`cmake/ETLVersion.cmake`); the protocol `proto` number stays `1`.
+
+### Versions
+
+| WolfTV | Change |
+|---|---|
+| 1.0.0 | Rebrand, agent protocol, asset pk3, Windows Win32 release |
+| 1.1.0 | New platforms: Linux x86_64, i386, aarch64 releases (+ debug-info tarballs, `wolftv-setup.sh`); hello version derived from `WOLFTV_VERSION` |
 
 ## Cvars
 
@@ -50,7 +58,7 @@ at a time; a new incoming connection replaces the previous one.
 On agent connect, immediately:
 
 ```json
-{"ev":"hello","proto":1,"version":"WolfTV 1.0.0","caps":["exec","status","query","action","demo"]}
+{"ev":"hello","proto":1,"version":"WolfTV 1.1.0","caps":["exec","status","query","action","demo"]}
 ```
 
 Every 5 seconds and on any state transition:
@@ -389,7 +397,15 @@ Outputs (push: artifacts kept 30 days; tag `wolftv-X.Y.Z`: release assets):
 |---|---|
 | `WolfTV-X.Y.Z-win-x86.zip` | `wolftv.exe`, `legacy/wolftv_assets.pk3`, `COPYING.txt`, `README-WolfTV.txt` |
 | `wolftv.pdb` | Windows debug symbols |
-| `WolfTV-X.Y.Z-linux-<arch>.tar.gz` | `wolftv.<arch>`, `legacy/wolftv_assets.pk3`, `COPYING.txt`, `README-WolfTV.txt`, `wolftv-setup.sh` (755) |
+| `WolfTV-X.Y.Z-linux-<arch>.tar.gz` | `wolftv.<arch>` (stripped), `legacy/wolftv_assets.pk3`, `COPYING.txt`, `README-WolfTV.txt`, `wolftv-setup.sh` (755) |
+| `WolfTV-X.Y.Z-linux-<arch>-debug.tar.gz` | `wolftv.<arch>.debug` (debug info) |
+
+Linux binaries are shipped stripped (`objcopy --strip-all`). The debug info
+is split off first (`objcopy --only-keep-debug`) and linked back by name and
+CRC (`--add-gnu-debuglink=wolftv.<arch>.debug`), the Linux counterpart of
+`wolftv.pdb`: put `wolftv.<arch>.debug` next to the binary (or into the
+debugger's debug-file-directory) and gdb picks it up automatically. Keep the
+file name; the link stores it.
 
 Release matrix (the client loads the mod's cgame/ui for its own architecture):
 

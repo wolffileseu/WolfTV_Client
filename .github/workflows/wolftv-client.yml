@@ -209,12 +209,14 @@ jobs:
             cmake_args: -DCROSS_COMPILE32=OFF
             cc: gcc
             cxx: g++
+            objcopy: objcopy
             cpu: linux-x86_64
           - arch: i386
             image: etlegacy/lnx-build:20240201125503
             cmake_args: -DCROSS_COMPILE32=ON
             cc: gcc -m32
             cxx: g++ -m32
+            objcopy: objcopy
             cpu: linux-i386
           # no CC/CXX: the toolchain file selects the cross compiler, and bundled
           # OpenAL builds host tools (bin2h, bsincgen) with the native compiler
@@ -223,6 +225,7 @@ jobs:
             cmake_args: -DCROSS_COMPILE32=OFF -DCMAKE_TOOLCHAIN_FILE=cmake/Toolchain-cross-aarch64-linux.cmake
             cc: ""
             cxx: ""
+            objcopy: aarch64-linux-gnu-objcopy
             cpu: linux-aarch64
     env:
       BUILD_DIR: build-linux-${{ matrix.arch }}
@@ -296,11 +299,33 @@ jobs:
           grep -E '^BUNDLED_[A-Z0-9_]+:BOOL=' "$BUILD_DIR/CMakeCache.txt" | sed 's/^/  /'
           grep -q '^FEATURE_AUTOUPDATE:BOOL=OFF' "$BUILD_DIR/CMakeCache.txt" || { echo "::error::autoupdate must be disabled"; exit 1; }
 
+      # Shipped binary is stripped; the debug info goes into wolftv.<arch>.debug,
+      # linked back via .gnu_debuglink (name + CRC), like wolftv.pdb on Windows.
+      # Runs in the build image for the matching (cross) objcopy.
+      - name: Strip and split debug info
+        run: |
+          mkdir -p dist/stage dist/debug
+          docker run --rm -v "$GITHUB_WORKSPACE:/code" -w /code \
+            --user "$(id -u):$(id -g)" -e HOME=/tmp \
+            -e BUILD_DIR -e BIN -e OBJCOPY="${{ matrix.objcopy }}" \
+            "$IMAGE" bash -ec '
+              cp "$BUILD_DIR/$BIN" "dist/stage/$BIN"
+              "$OBJCOPY" --only-keep-debug "dist/stage/$BIN" "dist/debug/$BIN.debug"
+              "$OBJCOPY" --strip-all "dist/stage/$BIN"
+              cd dist/stage && "$OBJCOPY" --add-gnu-debuglink="../debug/$BIN.debug" "$BIN"
+            '
+          file "dist/stage/$BIN" | tee /dev/stderr | grep -q ', stripped' || { echo "::error::binary not stripped"; exit 1; }
+          link="$(readelf --string-dump=.gnu_debuglink "dist/stage/$BIN" | sed -n 's/^ *\[ *0\] *//p')"
+          [ "$link" = "$BIN.debug" ] || { echo "::error::debuglink is '$link', expected '$BIN.debug'"; exit 1; }
+          readelf -S "dist/debug/$BIN.debug" | grep -q '\.debug_info' || { echo "::error::debug file has no .debug_info"; exit 1; }
+          echo "sizes (bytes): unstripped $(stat -c %s "$BUILD_DIR/$BIN"), stripped $(stat -c %s "dist/stage/$BIN"), debug $(stat -c %s "dist/debug/$BIN.debug")"
+
       # ET_VERSION is a single string literal in the binary, so `strings` sees it
-      # exactly as the engine reports it (works for every arch).
+      # exactly as the engine reports it (works for every arch). Checked on the
+      # stripped binary that is shipped.
       - name: Verify version strings (protocol guard)
         run: |
-          f="$BUILD_DIR/$BIN"
+          f="dist/stage/$BIN"
           short="$(printf '%s' '${{ needs.meta.outputs.etl_short }}' | sed 's/\./\\./g')"
           cpu='${{ matrix.cpu }}'
           banner="WolfTV ${{ needs.meta.outputs.wolftv }} (based on ET:Legacy, GPLv3)"
@@ -313,14 +338,14 @@ jobs:
         run: |
           if [ "${{ matrix.arch }}" = aarch64 ]; then
             # aarch64 runs under qemu-user inside the cross image (arm64 userland installed)
-            docker run --rm -v "$GITHUB_WORKSPACE:/code" -w /code -e BUILD_DIR -e BIN "$IMAGE" bash -ec '
+            docker run --rm -v "$GITHUB_WORKSPACE:/code" -w /code -e BIN "$IMAGE" bash -ec '
               (apt-get update -qq && apt-get install -y -qq qemu-user > /dev/null) \
                 || { echo "::warning::qemu-user unavailable in the cross image; aarch64 verified via strings only"; exit 0; }
-              qemu-aarch64 -L / "$BUILD_DIR/$BIN" --version || echo "::warning::could not run under qemu; verified via strings only"
+              qemu-aarch64 -L / "dist/stage/$BIN" --version || echo "::warning::could not run under qemu; verified via strings only"
             ' | tee version.txt
           else
-            docker run --rm -v "$GITHUB_WORKSPACE:/code" -w /code -e BUILD_DIR -e BIN "$IMAGE" \
-              bash -ec '"$BUILD_DIR/$BIN" --version' | tee version.txt
+            docker run --rm -v "$GITHUB_WORKSPACE:/code" -w /code -e BIN "$IMAGE" \
+              bash -ec '"dist/stage/$BIN" --version' | tee version.txt
             grep -q '^Client: ET Legacy ${{ needs.meta.outputs.etl_short }}-dirty ${{ matrix.cpu }} ' version.txt \
               || { echo "::error::--version Client line mismatch"; exit 1; }
           fi
@@ -330,9 +355,8 @@ jobs:
         run: |
           ver='${{ needs.meta.outputs.wolftv }}'
           name="WolfTV-$ver-linux-${{ matrix.arch }}"
-          stage="dist/stage"
+          stage="dist/stage" # already holds the stripped $BIN
           mkdir -p "$stage/legacy"
-          cp "$BUILD_DIR/$BIN" "$stage/"
           cp "$BUILD_DIR/legacy/wolftv_assets.pk3" "$stage/legacy/"
           cp COPYING.txt "$stage/"
           cp misc/wolftv/wolftv-setup.sh "$stage/"
@@ -365,6 +389,13 @@ jobs:
           [ "$entries" = "$expected" ] || { echo "::error::unexpected tarball content: $entries"; exit 1; }
           tar -tvzf "dist/$name.tar.gz" wolftv-setup.sh | grep -q '^-rwxr-xr-x' || { echo "::error::wolftv-setup.sh must be 755"; exit 1; }
           if tar -tzf "dist/$name.tar.gz" | grep -q '\.so'; then echo "::error::no shared libraries in the tarball"; exit 1; fi
+
+          chmod 644 "dist/debug/$BIN.debug"
+          tar --owner=0 --group=0 --numeric-owner -C dist/debug -czf "dist/$name-debug.tar.gz" "$BIN.debug"
+          echo "Debug tarball:"; tar -tvzf "dist/$name-debug.tar.gz"
+          [ "$(tar -tzf "dist/$name-debug.tar.gz")" = "$BIN.debug" ] || { echo "::error::unexpected debug tarball content"; exit 1; }
+
+          ls -l dist/*.tar.gz
           echo "name=$name" >> "$GITHUB_OUTPUT"
 
       - name: Setup script check (this runner)
@@ -379,7 +410,9 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.pkg.outputs.name }}
-          path: dist/${{ steps.pkg.outputs.name }}.tar.gz
+          path: |
+            dist/${{ steps.pkg.outputs.name }}.tar.gz
+            dist/${{ steps.pkg.outputs.name }}-debug.tar.gz
           if-no-files-found: error
           retention-days: 30
 
@@ -436,8 +469,8 @@ jobs:
           ls -l dist
           gh release create '${{ github.ref_name }}' --repo '${{ github.repository }}' \
             "dist/WolfTV-$ver-win-x86.zip" dist/wolftv.pdb \
-            "dist/WolfTV-$ver-linux-x86_64.tar.gz" \
-            "dist/WolfTV-$ver-linux-i386.tar.gz" \
-            "dist/WolfTV-$ver-linux-aarch64.tar.gz" \
+            "dist/WolfTV-$ver-linux-x86_64.tar.gz" "dist/WolfTV-$ver-linux-x86_64-debug.tar.gz" \
+            "dist/WolfTV-$ver-linux-i386.tar.gz" "dist/WolfTV-$ver-linux-i386-debug.tar.gz" \
+            "dist/WolfTV-$ver-linux-aarch64.tar.gz" "dist/WolfTV-$ver-linux-aarch64-debug.tar.gz" \
             --title "WolfTV $ver" \
-            --notes "WolfTV $ver (based on ET:Legacy, GPLv3). Windows Win32 build plus Linux x86_64, i386 and aarch64 builds. wolftv.pdb holds the matching Windows debug symbols for crash analysis (keep it next to wolftv.exe or in the symbol path). On Linux run ./wolftv-setup.sh --check to list missing system libraries. The i386 builds (Windows win-x86, linux-i386) run every mod; x86_64/aarch64 only mods that ship binaries for that architecture."
+            --notes "WolfTV $ver (based on ET:Legacy, GPLv3). Windows Win32 build plus Linux x86_64, i386 and aarch64 builds. Debug symbols for crash analysis: wolftv.pdb (Windows, keep it next to wolftv.exe or in the symbol path) and WolfTV-$ver-linux-<arch>-debug.tar.gz (wolftv.<arch>.debug, put it next to the binary; gdb finds it via .gnu_debuglink). On Linux run ./wolftv-setup.sh --check to list missing system libraries. The i386 builds (Windows win-x86, linux-i386) run every mod; x86_64/aarch64 only mods that ship binaries for that architecture."
