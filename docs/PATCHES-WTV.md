@@ -330,6 +330,37 @@ With the feature off, no `getUpdateInfo` request is sent, the popup,
 and the `update` console command is a no-op. MOTD (`com_motd`) is a
 separate request and is unaffected. `update.c` itself is unchanged.
 
+## Asset pk3 (`wolftv_assets.pk3`)
+
+`cmake/WolfTVAssets.cmake` (client builds only, target `wolftv_pk3`) packs
+the tracked folder `wolftv/assets/` plus a generated `wolftv/version.txt`
+(`WolfTV <WOLFTV_VERSION>`, from `cmake/wolftv_version.txt.in`) into:
+
+- build: `build-wolftv/legacy/wolftv_assets.pk3`
+- install: `<moddir>/legacy/wolftv_assets.pk3`
+
+The file list is collected at build time by `cmake/WolfTVPackAssets.cmake`,
+which re-packs only when files or their content changed (SHA1 signature),
+so adding or removing an asset takes effect in the same build.
+
+It must sit in the `legacy/` mod folder, never next to the exe: the
+filesystem only scans game folders, `legacy/` paks take precedence over
+`etmain/`, and within a folder the alphabetically later name wins, so
+`wolftv_assets.pk3` beats `legacy_*.pk3`.
+
+The name is fixed on purpose. pk3s are ordered by `FS_PathCmp`, a plain
+character compare, so versioned names would sort `wolftv_1.0.10` before
+`wolftv_1.0.9` and an old pk3 would win; leftover versions would also stay
+loaded. The version lives inside the pk3 (`wolftv/version.txt`).
+
+Limitation: on `sv_pure 1` servers the pk3 is not on the server's pak list
+and is ignored (`FS_PakIsPure`), so its content only applies in the main
+menu and on non-pure servers.
+
+Rules for content: images and shaders only, never `.menu`/`.cfg` files or
+binaries (see `wolftv/assets/README.md`). The WolfTV agent's PK3 cleanup
+must exclude `legacy/wolftv_assets.pk3`.
+
 ## Smoke tests (localhost, no game server needed)
 
 1. `./etl +set cl_wtvPort 8790`
