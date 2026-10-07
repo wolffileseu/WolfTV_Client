@@ -42,9 +42,9 @@ set(MODURL "www.etlegacy.com" CACHE STRING "Default mod URL")
 # Options
 #-----------------------------------------------------------------
 
-option(BUILD_SERVER				"Build the dedicated server executable"							ON)
+option(BUILD_SERVER				"Build the dedicated server executable"							OFF)
 option(BUILD_CLIENT				"Build the client executable"									ON)
-option(BUILD_MOD				"Build the mod libraries"										ON)
+option(BUILD_MOD				"Build the mod libraries"										OFF)
 
 option(BUNDLED_LIBS				"Use all available bundled libraries instead of system libs"	ON)
 option(BUNDLED_LIBS_DEFAULT		"Default value for bundled libs"								ON)
@@ -80,7 +80,7 @@ option(FEATURE_RENDERER_VULKAN	"Build and use Vulkan renderer"							OFF)
 option(FEATURE_IPV6				"Enable IPv6 networking code"							ON)
 option(FEATURE_IRC_CLIENT		"Enable IRC client client side"							ON)
 option(FEATURE_IRC_SERVER		"Enable IRC client server side"							ON)
-option(RENDERER_DYNAMIC			"Build renderer into a dynamic library"					ON)
+option(RENDERER_DYNAMIC			"Build renderer into a dynamic library"					OFF)
 option(FEATURE_SERVERMDX		"Enable MDX support on server side (mod)"				ON)
 option(FEATURE_DBMS				"Enable dbms support (sqlite3)"							ON)
 option(FEATURE_PAKISOLATION		"Enable custom pak isolation"							ON)

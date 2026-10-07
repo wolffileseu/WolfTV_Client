@@ -365,14 +365,31 @@ statically reviewed.
 
 ## Build
 
-Uses the standard bundled-libs cmake flow, e.g.:
+The repo defaults produce the WolfTV single-exe client build:
+`BUILD_SERVER=OFF`, `BUILD_MOD=OFF`, `RENDERER_DYNAMIC=OFF` (renderer
+linked statically into `wolftv.exe`, no renderer DLL) and
+`FEATURE_AUTOUPDATE=OFF`. A plain configure is enough.
+
+Windows (Developer PowerShell for VS):
 
 ```
-mkdir build && cd build
-cmake -DBUILD_SERVER=OFF -DBUILD_MOD=OFF -DBUNDLED_LIBS=ON \
-      -DCROSS_COMPILE32=OFF -DCMAKE_BUILD_TYPE=Release ..
-make etl -j
+cmake -B build-wolftv
+cmake --build build-wolftv --config Release
 ```
+
+Output: `build-wolftv/wolftv.exe`.
+
+Linux:
+
+```
+cmake -B build -DCROSS_COMPILE32=OFF -DCMAKE_BUILD_TYPE=Release
+cmake --build build --target etl -j
+```
+
+CMake caches options: an existing build dir keeps its old values, so
+either configure a fresh dir or pass the four options explicitly with
+`-D...=OFF`. `easybuild.sh` / `easybuild.bat` and `app/build.gradle`
+pass their own `-D` values and are not WolfTV build entry points.
 
 Sources under `src/client/*.c` are `FILE(GLOB)`-ed by
 `cmake/ETLSources.cmake`, so `cl_wtvcontrol.c` and `cl_wtvdirector.c`
