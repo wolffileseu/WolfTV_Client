@@ -17,6 +17,11 @@ etmain/ui/git_version.h
 # and must never be committed
 *.pk3
 
+# WolfTV: build artifacts anywhere in the tree (already-tracked files, e.g. the
+# NSIS plugins in misc/wininstaller/plugins/, are unaffected)
+*.exe
+*.dll
+
 #
 # OS specific
 #
