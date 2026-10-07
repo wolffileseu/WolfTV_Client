@@ -313,6 +313,23 @@ are still written and the ring maintained.
 - `src/sdl/sdl_glimp.c`
   - `SDL_CreateWindow` — uses `cl_wtvTitle` when non-empty.
 
+## Upstream autoupdater disabled
+
+`FEATURE_AUTOUPDATE` defaults to `OFF` (`CMakeLists.txt`). This is a
+deliberate exception to the "everything behind `cl_wtvPort > 0`" rule:
+the change is at build level and applies to every launch, agent or not.
+
+Reason: the upstream updater would download upstream ET:Legacy files,
+install them into the WolfTV install (`fs_basepath`) and restart
+`wolftv.exe`; and when the update server reports "update available"
+without a package, the popup's YES button opens etlegacy.com and quits
+the client. Neither is acceptable for an unattended 24/7 client.
+
+With the feature off, no `getUpdateInfo` request is sent, the popup,
+"(UPDATE AVAILABLE)" console tag and loading-screen notice never appear,
+and the `update` console command is a no-op. MOTD (`com_motd`) is a
+separate request and is unaffected. `update.c` itself is unchanged.
+
 ## Smoke tests (localhost, no game server needed)
 
 1. `./etl +set cl_wtvPort 8790`
