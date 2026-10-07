@@ -46,6 +46,9 @@ jobs:
           git tag -l | ForEach-Object { git tag -d $_ | Out-Null }
           $d = git describe --abbrev=7 2>$null
           if ($d) { throw "git describe still resolves to '$d'" }
+          # git describe failing (exit 128) is the expected state; don't let
+          # the runner turn that $LASTEXITCODE into a step failure
+          exit 0
 
       - name: Read versions
         id: ver
