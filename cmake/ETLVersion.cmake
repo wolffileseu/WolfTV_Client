@@ -18,7 +18,7 @@ string(REGEX MATCH "VERSION_PATCH ([0-9]*)" _ ${version_file_data})
 set(ETLEGACY_VERSION_PATCH ${CMAKE_MATCH_1})
 
 # WolfTV's own version, plus the ET:Legacy release it is based on (from VERSION.txt)
-set(WOLFTV_VERSION "1.1.0")
+set(WOLFTV_VERSION "1.1.1")
 set(WOLFTV_BASE_ETL_VERSION "${ETLEGACY_VERSION_MAJOR}.${ETLEGACY_VERSION_MINOR}.${ETLEGACY_VERSION_PATCH}")
 message(STATUS "WolfTV version: ${WOLFTV_VERSION} (based on ET:Legacy ${WOLFTV_BASE_ETL_VERSION})")
 

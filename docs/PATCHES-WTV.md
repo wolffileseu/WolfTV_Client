@@ -10,7 +10,7 @@ user-visible only: the internal identifiers keep their historical `wtv`
 naming (`cl_wtv*` cvars, `CL_WtvControl_*` functions, `cl_wtvcontrol.c`,
 and every wire-protocol field name are unchanged). The only wire change
 is the hello `version` value, which carries the product version string
-`WolfTV <WOLFTV_VERSION>` (currently `WolfTV 1.1.0`, taken from
+`WolfTV <WOLFTV_VERSION>` (currently `WolfTV 1.1.1`, taken from
 `cmake/ETLVersion.cmake`); the protocol `proto` number stays `1`.
 
 ### Versions
@@ -19,6 +19,10 @@ is the hello `version` value, which carries the product version string
 |---|---|
 | 1.0.0 | Rebrand, agent protocol, asset pk3, Windows Win32 release |
 | 1.1.0 | New platforms: Linux x86_64, i386, aarch64 releases (+ debug-info tarballs, `wolftv-setup.sh`); hello version derived from `WOLFTV_VERSION` |
+| 1.1.1 | Packages bundle the unmodified ET:Legacy 2.83.2 mod pk3 (self-contained apart from game data); remote desktop mouse fix (`in_wtvMouseMode`, `in_wtvMouseDebug`) |
+
+Release notes per version live in `wolftv/release-notes/<version>.md`; the
+release job publishes that file (a generic text if it is missing).
 
 ## Cvars
 
@@ -58,7 +62,7 @@ at a time; a new incoming connection replaces the previous one.
 On agent connect, immediately:
 
 ```json
-{"ev":"hello","proto":1,"version":"WolfTV 1.1.0","caps":["exec","status","query","action","demo"]}
+{"ev":"hello","proto":1,"version":"WolfTV 1.1.1","caps":["exec","status","query","action","demo"]}
 ```
 
 Every 5 seconds and on any state transition:
@@ -440,9 +444,9 @@ Outputs (push: artifacts kept 30 days; tag `wolftv-X.Y.Z`: release assets):
 
 | Asset | Content |
 |---|---|
-| `WolfTV-X.Y.Z-win-x86.zip` | `wolftv.exe`, `legacy/wolftv_assets.pk3`, `COPYING.txt`, `README-WolfTV.txt` |
+| `WolfTV-X.Y.Z-win-x86.zip` | `wolftv.exe`, `legacy/legacy_v2.83.2.pk3`, `legacy/wolftv_assets.pk3`, `COPYING.txt`, `README-WolfTV.txt` |
 | `wolftv.pdb` | Windows debug symbols |
-| `WolfTV-X.Y.Z-linux-<arch>.tar.gz` | `wolftv.<arch>` (stripped), `legacy/wolftv_assets.pk3`, `COPYING.txt`, `README-WolfTV.txt`, `wolftv-setup.sh` (755) |
+| `WolfTV-X.Y.Z-linux-<arch>.tar.gz` | `wolftv.<arch>` (stripped), `legacy/legacy_v2.83.2.pk3`, `legacy/wolftv_assets.pk3`, `COPYING.txt`, `README-WolfTV.txt`, `wolftv-setup.sh` (755) |
 | `WolfTV-X.Y.Z-linux-<arch>-debug.tar.gz` | `wolftv.<arch>.debug` (debug info) |
 
 Linux binaries are shipped stripped (`objcopy --strip-all`). The debug info
@@ -467,6 +471,40 @@ string (sent as `etVersion` userinfo and server info `version`) is not
 `linux-i386`, `linux-aarch64`), if autoupdate is enabled, or if the
 package holds anything else than listed above (no DLLs / shared libs). The
 `meta` job rejects annotated tags and tags that differ from `WOLFTV_VERSION`.
+
+### Bundled ET:Legacy mod pk3
+
+`BUILD_MOD` is off, so the client build produces no `legacy` mod; without it
+a fresh install stops with "VM_Create on ui failed". Every package therefore
+ships the **unmodified** official ET:Legacy 2.83.2 mod pk3 (GPLv3) next to
+`wolftv_assets.pk3`:
+
+| | |
+|---|---|
+| Source | `etlegacy-mod-v2.83.2.zip` from etlegacy.com, `https://www.etlegacy.com/download/file/712` (59,579,780 bytes) |
+| Archive SHA-256 | `e2eeed4036d07d29b4828564b5e697b5b61a41327feda4f8e3fd3f405336ef09` |
+| `legacy_v2.83.2.pk3` SHA-256 | `f57e553963bfb2b06d4889d30cf2f666c0f86dcec806f62197a9129c97c80502` (30,993,701 bytes) |
+| UI/cgame inside | `ui_mp_x86.dll`/`cgame_mp_x86.dll`, `ui.mp.{i386,x86_64,aarch64}.so`/`cgame.mp.*.so` (plus x64, macOS, Android) |
+
+The `mod-pk3` CI job downloads it once from the pinned URL, fails on any hash
+mismatch, extracts the pk3 unchanged and hands it to all build jobs. Each
+package job re-checks the hash of the pk3 inside the finished package and that
+the pk3 holds the ui/cgame binaries for its platform. On linux x86_64 and i386
+a smoke test (`misc/wolftv/ci-smoke.sh`, ubuntu container, Xvfb + Mesa
+llvmpipe, placeholder `etmain/pak0.pk3`, no game data) must log
+`Initializing legacy ui`, and a control run without the mod pk3 must fail with
+`VM_Create on ui`.
+
+The engine loads every pk3 in `legacy/` whatever its name; only the disabled
+autoupdater builds a `legacy_<version>.pk3` name, so the `2.83-dirty` version
+string does not affect which mod pk3 is used. The mod sees the engine as
+`ETLEGACY_VERSION_INT` 283020000 (2.83.2). Game data (`pak0.pk3`-`pak2.pk3`)
+is **not** included and must be copied from an original Wolfenstein: Enemy
+Territory installation into `etmain/`.
+
+Note: the WolfTV engine is based on upstream master 626 commits after the
+v2.83.2 tag (`VERSION.txt` still reads 2.83.2). ET:Legacy engines stay
+compatible with older legacy mods, which the smoke test confirms for the UI.
 
 ### Linux runtime libraries (`wolftv-setup.sh`)
 

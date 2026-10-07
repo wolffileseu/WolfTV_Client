@@ -13,6 +13,15 @@ concurrency:
 permissions:
   contents: read
 
+# Unmodified official ET:Legacy 2.83.2 mod pk3 (GPLv3) bundled into every
+# package, pinned by URL and SHA-256 (see docs/PATCHES-WTV.md).
+env:
+  ETL_MOD_URL: https://www.etlegacy.com/download/file/712
+  ETL_MOD_ZIP: etlegacy-mod-v2.83.2.zip
+  ETL_MOD_ZIP_SHA256: e2eeed4036d07d29b4828564b5e697b5b61a41327feda4f8e3fd3f405336ef09
+  ETL_MOD_PK3: legacy_v2.83.2.pk3
+  ETL_MOD_PK3_SHA256: f57e553963bfb2b06d4889d30cf2f666c0f86dcec806f62197a9129c97c80502
+
 jobs:
   meta:
     name: Versions and tag guards
@@ -57,9 +66,33 @@ jobs:
             exit 1
           fi
 
+  mod-pk3:
+    name: ET:Legacy mod pk3 (pinned)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download and verify
+        run: |
+          curl -fsSL --retry 3 --retry-delay 10 -o "$ETL_MOD_ZIP" "$ETL_MOD_URL"
+          echo "$ETL_MOD_ZIP_SHA256  $ETL_MOD_ZIP" | sha256sum -c - \
+            || { echo "::error::$ETL_MOD_ZIP SHA-256 mismatch (got $(sha256sum "$ETL_MOD_ZIP" | cut -d' ' -f1))"; exit 1; }
+          mkdir -p modpk3
+          unzip -p "$ETL_MOD_ZIP" "$ETL_MOD_PK3" > "modpk3/$ETL_MOD_PK3"
+          (cd modpk3 && echo "$ETL_MOD_PK3_SHA256  $ETL_MOD_PK3" | sha256sum -c -) \
+            || { echo "::error::$ETL_MOD_PK3 SHA-256 mismatch"; exit 1; }
+          ls -l modpk3
+          echo "UI/cgame modules:"
+          unzip -l "modpk3/$ETL_MOD_PK3" | grep -E ' (ui|cgame)(_mp_|\.mp\.)[^ ]*$'
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: etlegacy-mod-pk3
+          path: modpk3/${{ env.ETL_MOD_PK3 }}
+          if-no-files-found: error
+          retention-days: 1
+
   windows:
     name: Windows Win32 (MSVC)
-    needs: meta
+    needs: [meta, mod-pk3]
     runs-on: windows-2022
     timeout-minutes: 90
     defaults:
@@ -139,6 +172,12 @@ jobs:
           $features = $lines | Where-Object { $_ -like 'Build features:*' }
           if ($features -match 'autoupdate') { throw "autoupdate must be disabled: $features" }
 
+      - name: Get ET:Legacy mod pk3
+        uses: actions/download-artifact@v8
+        with:
+          name: etlegacy-mod-pk3
+          path: modpk3
+
       - name: Package
         id: pkg
         run: |
@@ -148,6 +187,7 @@ jobs:
           New-Item -ItemType Directory -Force (Join-Path $stage 'legacy') | Out-Null
           Copy-Item build-wolftv\wolftv.exe $stage
           Copy-Item build-wolftv\legacy\wolftv_assets.pk3 (Join-Path $stage 'legacy')
+          Copy-Item (Join-Path 'modpk3' $env:ETL_MOD_PK3) (Join-Path $stage 'legacy')
           Copy-Item COPYING.txt $stage
           @(
             "WolfTV $ver"
@@ -156,8 +196,11 @@ jobs:
             "(see COPYING.txt). Source: https://github.com/wolffileseu/WolfTV_Client"
             "(branch wolffiles-tv, tag wolftv-$ver for releases)."
             ""
-            "Install: copy wolftv.exe and legacy/wolftv_assets.pk3 into an existing"
-            "ET:Legacy installation (fs_basepath). Original game data is not included."
+            "Install: unpack into a folder. legacy/ already holds the unmodified"
+            "ET:Legacy 2.83.2 mod pk3 ($env:ETL_MOD_PK3, GPLv3) and wolftv_assets.pk3."
+            "The original game data is NOT included: copy pak0.pk3, pak1.pk3 and"
+            "pak2.pk3 from an original Wolfenstein: Enemy Territory installation into"
+            "etmain/ next to wolftv.exe."
             ""
             "Remote desktop: in RDP/VNC sessions the menu mouse switches to absolute"
             "mode automatically (in_wtvMouseMode 2). If the menu still ignores the"
@@ -180,11 +223,24 @@ jobs:
 
           $z = [System.IO.Compression.ZipFile]::OpenRead($zip)
           $entries = $z.Entries | ForEach-Object { $_.FullName } | Sort-Object
-          $z.Dispose()
           "Zip entries:"; $entries
-          $expected = @('COPYING.txt', 'legacy/wolftv_assets.pk3', 'README-WolfTV.txt', 'wolftv.exe') | Sort-Object
-          if (($entries -join '|') -ne ($expected -join '|')) { throw "Unexpected zip content" }
-          if ($entries -match '\.dll$') { throw "Zip must not contain DLLs" }
+          $expected = @('COPYING.txt', "legacy/$env:ETL_MOD_PK3", 'legacy/wolftv_assets.pk3', 'README-WolfTV.txt', 'wolftv.exe') | Sort-Object
+          if (($entries -join '|') -ne ($expected -join '|')) { $z.Dispose(); throw "Unexpected zip content" }
+          if ($entries -match '\.dll$') { $z.Dispose(); throw "Zip must not contain DLLs" }
+
+          # bundled mod pk3: unmodified (pinned hash) and holds the win-x86 ui/cgame modules
+          $s = $z.GetEntry("legacy/$env:ETL_MOD_PK3").Open()
+          $hash = (Get-FileHash -InputStream $s -Algorithm SHA256).Hash.ToLower()
+          $s.Dispose(); $z.Dispose()
+          if ($hash -ne $env:ETL_MOD_PK3_SHA256) { throw "$env:ETL_MOD_PK3 in zip: SHA-256 $hash != pinned $env:ETL_MOD_PK3_SHA256" }
+          "$env:ETL_MOD_PK3 SHA-256 OK: $hash"
+          $p = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path (Join-Path $stage "legacy/$env:ETL_MOD_PK3")))
+          $mods = $p.Entries | ForEach-Object { $_.FullName }
+          $p.Dispose()
+          foreach ($m in 'ui_mp_x86.dll', 'cgame_mp_x86.dll') {
+            if ($mods -notcontains $m) { throw "$env:ETL_MOD_PK3 lacks $m (win-x86)" }
+            "mod module present: $m"
+          }
 
           "name=$name" >> $env:GITHUB_OUTPUT
 
@@ -200,7 +256,7 @@ jobs:
 
   linux:
     name: Linux ${{ matrix.arch }}
-    needs: meta
+    needs: [meta, mod-pk3]
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     strategy:
@@ -355,6 +411,12 @@ jobs:
               || { echo "::error::--version Client line mismatch"; exit 1; }
           fi
 
+      - name: Get ET:Legacy mod pk3
+        uses: actions/download-artifact@v8
+        with:
+          name: etlegacy-mod-pk3
+          path: modpk3
+
       - name: Package
         id: pkg
         run: |
@@ -363,6 +425,7 @@ jobs:
           stage="dist/stage" # already holds the stripped $BIN
           mkdir -p "$stage/legacy"
           cp "$BUILD_DIR/legacy/wolftv_assets.pk3" "$stage/legacy/"
+          cp "modpk3/$ETL_MOD_PK3" "$stage/legacy/"
           cp COPYING.txt "$stage/"
           cp misc/wolftv/wolftv-setup.sh "$stage/"
           cat > "$stage/README-WolfTV.txt" <<EOF
@@ -372,8 +435,11 @@ jobs:
           (see COPYING.txt). Source: https://github.com/wolffileseu/WolfTV_Client
           (branch wolffiles-tv, tag wolftv-$ver for releases).
 
-          Install: copy $BIN and legacy/wolftv_assets.pk3 into an existing
-          ET:Legacy installation (fs_basepath). Original game data is not included.
+          Install: unpack into a folder. legacy/ already holds the unmodified
+          ET:Legacy 2.83.2 mod pk3 ($ETL_MOD_PK3, GPLv3) and wolftv_assets.pk3.
+          The original game data is NOT included: copy pak0.pk3, pak1.pk3 and
+          pak2.pk3 from an original Wolfenstein: Enemy Territory installation into
+          etmain/ next to $BIN.
 
           System libraries: ./wolftv-setup.sh --check lists missing runtime
           libraries; ./wolftv-setup.sh shows the install commands, asks y/N and
@@ -390,16 +456,31 @@ jobs:
           stock behaviour, +set in_wtvMouseDebug 1 logs mouse input once per second.
           EOF
           chmod 755 "$stage/$BIN" "$stage/wolftv-setup.sh"
-          chmod 644 "$stage/legacy/wolftv_assets.pk3" "$stage/COPYING.txt" "$stage/README-WolfTV.txt"
+          chmod 644 "$stage/legacy/wolftv_assets.pk3" "$stage/legacy/$ETL_MOD_PK3" "$stage/COPYING.txt" "$stage/README-WolfTV.txt"
           tar --owner=0 --group=0 --numeric-owner -C "$stage" -czf "dist/$name.tar.gz" \
-            "$BIN" legacy/wolftv_assets.pk3 COPYING.txt README-WolfTV.txt wolftv-setup.sh
+            "$BIN" "legacy/$ETL_MOD_PK3" legacy/wolftv_assets.pk3 COPYING.txt README-WolfTV.txt wolftv-setup.sh
 
           echo "Tarball:"; tar -tvzf "dist/$name.tar.gz"
           entries="$(tar -tzf "dist/$name.tar.gz" | sort | tr '\n' '|')"
-          expected="$(printf '%s\n' COPYING.txt README-WolfTV.txt "$BIN" legacy/wolftv_assets.pk3 wolftv-setup.sh | sort | tr '\n' '|')"
+          expected="$(printf '%s\n' COPYING.txt README-WolfTV.txt "$BIN" "legacy/$ETL_MOD_PK3" legacy/wolftv_assets.pk3 wolftv-setup.sh | sort | tr '\n' '|')"
           [ "$entries" = "$expected" ] || { echo "::error::unexpected tarball content: $entries"; exit 1; }
           tar -tvzf "dist/$name.tar.gz" wolftv-setup.sh | grep -q '^-rwxr-xr-x' || { echo "::error::wolftv-setup.sh must be 755"; exit 1; }
           if tar -tzf "dist/$name.tar.gz" | grep -q '\.so'; then echo "::error::no shared libraries in the tarball"; exit 1; fi
+
+          # bundled mod pk3: unmodified (pinned hash, read back from the tarball)
+          # and holds the ui/cgame modules for this platform
+          got="$(tar -xOzf "dist/$name.tar.gz" "legacy/$ETL_MOD_PK3" | sha256sum | cut -d' ' -f1)"
+          [ "$got" = "$ETL_MOD_PK3_SHA256" ] || { echo "::error::$ETL_MOD_PK3 in tarball: SHA-256 $got != pinned $ETL_MOD_PK3_SHA256"; exit 1; }
+          echo "$ETL_MOD_PK3 SHA-256 OK: $got"
+          for m in "ui.mp.${{ matrix.arch }}.so" "cgame.mp.${{ matrix.arch }}.so"; do
+            if unzip -l "$stage/legacy/$ETL_MOD_PK3" | grep -qE " $m\$"; then
+              echo "mod module present: $m"
+            elif [ "${{ matrix.arch }}" = aarch64 ]; then
+              echo "::warning::$ETL_MOD_PK3 lacks $m (aarch64)"
+            else
+              echo "::error::$ETL_MOD_PK3 lacks $m"; exit 1
+            fi
+          done
 
           chmod 644 "dist/debug/$BIN.debug"
           tar --owner=0 --group=0 --numeric-owner -C dist/debug -czf "dist/$name-debug.tar.gz" "$BIN.debug"
@@ -412,10 +493,18 @@ jobs:
       - name: Setup script check (this runner)
         run: |
           bash -n misc/wolftv/wolftv-setup.sh
-          shellcheck -S error misc/wolftv/wolftv-setup.sh misc/wolftv/ci-setup-dryrun.sh
+          shellcheck -S error misc/wolftv/wolftv-setup.sh misc/wolftv/ci-setup-dryrun.sh misc/wolftv/ci-smoke.sh
           rc=0; bash dist/stage/wolftv-setup.sh --check || rc=$?
           echo "wolftv-setup.sh --check exit code: $rc (1 = something missing)"
           [ "$rc" -le 1 ] || exit 1
+
+      # Fresh-install check without game data: the packaged client must load the
+      # legacy UI module; a control run without the mod pk3 must fail.
+      - name: Smoke test (UI module loads)
+        if: matrix.arch != 'aarch64'
+        run: |
+          docker run --rm -v "$PWD/dist:/dist:ro" -v "$PWD/misc/wolftv:/ci:ro" ubuntu:24.04 \
+            bash /ci/ci-smoke.sh "${{ matrix.arch }}" "/dist/${{ steps.pkg.outputs.name }}.tar.gz"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7
@@ -466,22 +555,36 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
       - uses: actions/download-artifact@v8
         with:
           pattern: WolfTV-*
           path: dist
           merge-multiple: true
 
+      # release notes: wolftv/release-notes/<version>.md, generic text if missing
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           ver='${{ needs.meta.outputs.wolftv }}'
           ls -l dist
+          notes="wolftv/release-notes/$ver.md"
+          if [ ! -f "$notes" ]; then
+            notes="$RUNNER_TEMP/notes.md"
+            echo "WolfTV $ver (based on ET:Legacy, GPLv3). Windows Win32 build plus Linux x86_64, i386 and aarch64 builds; see docs/PATCHES-WTV.md." > "$notes"
+          fi
+          cat >> "$notes" <<EOF
+
+          Debug symbols: \`wolftv.pdb\` (Windows, keep it next to wolftv.exe or in the symbol path) and \`WolfTV-$ver-linux-<arch>-debug.tar.gz\` (\`wolftv.<arch>.debug\`, put it next to the binary; gdb finds it via .gnu_debuglink).
+          EOF
           gh release create '${{ github.ref_name }}' --repo '${{ github.repository }}' \
             "dist/WolfTV-$ver-win-x86.zip" dist/wolftv.pdb \
             "dist/WolfTV-$ver-linux-x86_64.tar.gz" "dist/WolfTV-$ver-linux-x86_64-debug.tar.gz" \
             "dist/WolfTV-$ver-linux-i386.tar.gz" "dist/WolfTV-$ver-linux-i386-debug.tar.gz" \
             "dist/WolfTV-$ver-linux-aarch64.tar.gz" "dist/WolfTV-$ver-linux-aarch64-debug.tar.gz" \
             --title "WolfTV $ver" \
-            --notes "WolfTV $ver (based on ET:Legacy, GPLv3). Windows Win32 build plus Linux x86_64, i386 and aarch64 builds. Debug symbols for crash analysis: wolftv.pdb (Windows, keep it next to wolftv.exe or in the symbol path) and WolfTV-$ver-linux-<arch>-debug.tar.gz (wolftv.<arch>.debug, put it next to the binary; gdb finds it via .gnu_debuglink). On Linux run ./wolftv-setup.sh --check to list missing system libraries. The i386 builds (Windows win-x86, linux-i386) run every mod; x86_64/aarch64 only mods that ship binaries for that architecture."
+            --notes-file "$notes"

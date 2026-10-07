@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+#
+# CI smoke test (runs as root in a throwaway ubuntu container):
+# unpack a WolfTV Linux package, add a placeholder etmain/pak0.pk3 (no game
+# data - the engine only checks that the file exists), start the client under
+# Xvfb with software GL and check that the legacy UI module loads.
+# A second run without the bundled mod pk3 must fail with "VM_Create on ui"
+# (control: proves the bundled pk3 is what makes the difference).
+#
+#   ci-smoke.sh <arch> <package.tar.gz>
+
+set -u
+
+ARCH="$1"
+PKG="$2"
+WORK="$(mktemp -d)"
+fail=0
+
+export DEBIAN_FRONTEND=noninteractive
+sfx=""
+if [ "$ARCH" = i386 ]; then
+	dpkg --add-architecture i386
+	sfx=":i386"
+fi
+apt-get update -qq
+apt-get install -y -qq xvfb xauth zip procps "libc6$sfx" "libgl1$sfx" "libgl1-mesa-dri$sfx" \
+	"libx11-6$sfx" "libxext6$sfx" >/dev/null || { echo "FAIL: apt-get install"; exit 1; }
+
+# run_client <basepath> <homepath> -> prints the result marker
+run_client() {
+	local base="$1" home="$2" out="$WORK/out-$RANDOM.txt" pid i log
+	log="$home/legacy/etconsole.log"
+	(cd "$base" && xvfb-run -a -s "-screen 0 1024x768x24" \
+		env LIBGL_ALWAYS_SOFTWARE=1 SDL_AUDIODRIVER=dummy \
+		"./wolftv.$ARCH" +set fs_basepath "$base" +set fs_homepath "$home" +set logfile 2 \
+		+set s_initsound 0 +set in_mouse 0 +set r_fullscreen 0 +set r_mode -1 \
+		+set r_customwidth 800 +set r_customheight 600) >"$out" 2>&1 &
+	pid=$!
+	for i in $(seq 1 60); do
+		sleep 1
+		if grep -qs 'VM_Create on ui failed' "$out" "$log"; then
+			break
+		fi
+		if grep -qs 'Initializing legacy ui' "$out" "$log"; then
+			sleep 2
+			break
+		fi
+		kill -0 "$pid" 2>/dev/null || break
+	done
+	kill "$pid" 2>/dev/null
+	pkill -f "wolftv.$ARCH" 2>/dev/null
+	wait "$pid" 2>/dev/null
+	{
+		grep -hE 'Initializing legacy ui|VM_Create on ui|Loading vm file|ui\.mp|WolfTV [0-9]|^ET Legacy|GL_RENDERER|GL_VENDOR|OpenGL' "$out" "$log" 2>/dev/null | sort -u | head -20
+	} | sed 's/^/    /'
+	if grep -qs 'Initializing legacy ui' "$out" "$log"; then
+		echo "RESULT: ui-loaded"
+	elif grep -qs 'VM_Create on ui failed' "$out" "$log"; then
+		echo "RESULT: ui-failed"
+	else
+		echo "RESULT: unknown"
+		echo "    --- last output lines:"
+		tail -25 "$out" | sed 's/^/    /'
+	fi
+}
+
+prepare() {
+	local base="$1"
+	mkdir -p "$base"
+	tar -xzf "$PKG" -C "$base"
+	mkdir -p "$base/etmain"
+	echo "placeholder, no game data" >"$WORK/README.txt"
+	(cd "$WORK" && zip -q "$base/etmain/pak0.pk3" README.txt)
+}
+
+echo "===== $ARCH: package with bundled mod pk3"
+prepare "$WORK/with"
+ls -l "$WORK/with/legacy"
+res="$(run_client "$WORK/with" "$WORK/home-with")"
+printf '%s\n' "$res"
+case "$res" in *"RESULT: ui-loaded"*) echo "PASS: legacy UI module loaded" ;; *) echo "FAIL: UI module did not load"; fail=1 ;; esac
+
+echo "===== $ARCH: control without the mod pk3"
+prepare "$WORK/without"
+rm -f "$WORK"/without/legacy/legacy_v*.pk3
+res="$(run_client "$WORK/without" "$WORK/home-without")"
+printf '%s\n' "$res"
+case "$res" in *"RESULT: ui-failed"*) echo "PASS: control fails with VM_Create on ui as expected" ;; *) echo "FAIL: control did not show the VM_Create error"; fail=1 ;; esac
+
+rm -rf "$WORK"
+exit "$fail"
