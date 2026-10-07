@@ -119,13 +119,17 @@ have_lib() {
 				esac
 			fi
 		done <<<"$LDCACHE"
+		# the linker cache is authoritative when available
+		return 1
 	fi
-	# fallback: look in the usual library directories
+	# no ldconfig: look in the usual library directories. For i386 on x86_64
+	# /lib and /usr/lib are skipped - they hold 64-bit libraries on Arch/Fedora.
 	local d
-	case "$ARCH" in
-		x86_64) set -- /lib/x86_64-linux-gnu /usr/lib/x86_64-linux-gnu /lib64 /usr/lib64 /usr/lib ;;
-		aarch64) set -- /lib/aarch64-linux-gnu /usr/lib/aarch64-linux-gnu /lib64 /usr/lib64 /usr/lib ;;
-		i386) set -- /lib/i386-linux-gnu /usr/lib/i386-linux-gnu /lib32 /usr/lib32 /lib /usr/lib ;;
+	case "$ARCH:$HOST" in
+		x86_64:*) set -- /lib/x86_64-linux-gnu /usr/lib/x86_64-linux-gnu /lib64 /usr/lib64 /usr/lib ;;
+		aarch64:*) set -- /lib/aarch64-linux-gnu /usr/lib/aarch64-linux-gnu /lib64 /usr/lib64 /usr/lib ;;
+		i386:x86_64) set -- /lib/i386-linux-gnu /usr/lib/i386-linux-gnu /lib32 /usr/lib32 ;;
+		i386:*) set -- /lib/i386-linux-gnu /usr/lib/i386-linux-gnu /lib /usr/lib ;;
 	esac
 	for d in "$@"; do
 		[ -e "$d/$so" ] && return 0

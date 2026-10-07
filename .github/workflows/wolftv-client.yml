@@ -314,7 +314,8 @@ jobs:
           if [ "${{ matrix.arch }}" = aarch64 ]; then
             # aarch64 runs under qemu-user inside the cross image (arm64 userland installed)
             docker run --rm -v "$GITHUB_WORKSPACE:/code" -w /code -e BUILD_DIR -e BIN "$IMAGE" bash -ec '
-              (apt-get update -qq && apt-get install -y -qq qemu-user > /dev/null) || { echo "qemu-user unavailable"; exit 0; }
+              (apt-get update -qq && apt-get install -y -qq qemu-user > /dev/null) \
+                || { echo "::warning::qemu-user unavailable in the cross image; aarch64 verified via strings only"; exit 0; }
               qemu-aarch64 -L / "$BUILD_DIR/$BIN" --version || echo "::warning::could not run under qemu; verified via strings only"
             ' | tee version.txt
           else
@@ -369,7 +370,7 @@ jobs:
       - name: Setup script check (this runner)
         run: |
           bash -n misc/wolftv/wolftv-setup.sh
-          shellcheck -S error misc/wolftv/wolftv-setup.sh
+          shellcheck -S error misc/wolftv/wolftv-setup.sh misc/wolftv/ci-setup-dryrun.sh
           rc=0; bash dist/stage/wolftv-setup.sh --check || rc=$?
           echo "wolftv-setup.sh --check exit code: $rc (1 = something missing)"
           [ "$rc" -le 1 ] || exit 1
@@ -391,29 +392,27 @@ jobs:
       matrix:
         distro: ["ubuntu:24.04", "debian:12", "fedora:latest", "archlinux:latest", "opensuse/tumbleweed:latest"]
     steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
       - uses: actions/download-artifact@v8
         with:
           pattern: WolfTV-*-linux-*
           path: dist
           merge-multiple: true
 
-      - name: --check for x86_64 and i386
+      # --check for the x86_64 and i386 packages, then the planned commands are
+      # simulated (apt-get -s, dnf --assumeno, pacman --print, zypper --dry-run)
+      # so every package name is proven resolvable. Nothing is installed.
+      - name: --check and simulated install plan
         run: |
           for arch in x86_64 i386; do
             mkdir -p "t/$arch"
             tar -xzf dist/WolfTV-*-linux-$arch.tar.gz -C "t/$arch"
           done
-          docker run --rm -v "$PWD/t:/t" "${{ matrix.distro }}" bash -c '
-            for arch in x86_64 i386; do
-              echo "===== $arch"
-              out="$(cd /t/$arch && ./wolftv-setup.sh --check 2>&1)"; rc=$?
-              printf "%s\n" "$out"
-              echo "exit code: $rc"
-              case "$out" in *"unbound variable"* | *"syntax error"* | *"command not found"*) exit 1 ;; esac
-              printf "%s" "$out" | grep -q "^Binary : wolftv.$arch" || exit 1
-              [ "$rc" -le 1 ] || exit 1
-            done
-          '
+          docker run --rm -v "$PWD/t:/t" -v "$PWD/misc/wolftv:/ci:ro" \
+            "${{ matrix.distro }}" bash /ci/ci-setup-dryrun.sh /t
 
   release:
     name: GitHub Release
