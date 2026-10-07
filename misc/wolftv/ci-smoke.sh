@@ -23,8 +23,13 @@ if [ "$ARCH" = i386 ]; then
 	sfx=":i386"
 fi
 apt-get update -qq
-apt-get install -y -qq xvfb xauth zip procps "libc6$sfx" "libgl1$sfx" "libgl1-mesa-dri$sfx" \
-	"libx11-6$sfx" "libxext6$sfx" >/dev/null || { echo "FAIL: apt-get install"; exit 1; }
+# full GL stack for the binary's ABI: GLX and EGL dispatch (glvnd) + Mesa vendor
+# libraries + DRI drivers; SDL loads libEGL/libGL at runtime
+apt-get install -y -qq xvfb xauth zip procps "libc6$sfx" "libgl1$sfx" "libglx-mesa0$sfx" \
+	"libegl1$sfx" "libegl-mesa0$sfx" "libgl1-mesa-dri$sfx" "libx11-6$sfx" "libxext6$sfx" >/dev/null \
+	|| { echo "FAIL: apt-get install"; exit 1; }
+echo "GL libraries for $ARCH:"
+ldconfig -p | grep -E 'lib(GL|EGL|GLX)(_mesa)?\.so\.[0-9]' | sed 's/^/    /'
 
 # run_client <basepath> <homepath> -> prints the result marker
 run_client() {

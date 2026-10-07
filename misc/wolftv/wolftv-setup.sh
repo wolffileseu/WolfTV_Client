@@ -238,10 +238,10 @@ pkg_for() {
 # 32-bit OpenGL driver (mesa) for i386 on x86_64: "check-cmd|package"
 gl32_driver() {
 	case "$FAMILY" in
-		apt) echo "dpkg -s libgl1-mesa-dri:i386|libgl1-mesa-dri:i386" ;;
-		dnf) echo "rpm -q mesa-dri-drivers.i686|mesa-dri-drivers.i686" ;;
+		apt) echo "dpkg -s libgl1-mesa-dri:i386 libegl-mesa0:i386 libglx-mesa0:i386|libgl1-mesa-dri:i386 libegl-mesa0:i386 libglx-mesa0:i386" ;;
+		dnf) echo "rpm -q mesa-dri-drivers.i686 mesa-libEGL.i686|mesa-dri-drivers.i686 mesa-libEGL.i686" ;;
 		pacman) echo "pacman -Q lib32-mesa|lib32-mesa" ;;
-		zypper) echo "rpm -q Mesa-dri-32bit|Mesa-dri-32bit" ;;
+		zypper) echo "rpm -q Mesa-dri-32bit Mesa-libEGL1-32bit|Mesa-dri-32bit Mesa-libEGL1-32bit" ;;
 		*) echo "" ;;
 	esac
 }
@@ -289,7 +289,7 @@ analyse() {
 	done < <(needed_libs | sort -u)
 
 	# 2. libraries SDL loads at runtime (not visible to ldd)
-	for so in libX11.so.6 libXext.so.6; do
+	for so in libX11.so.6 libXext.so.6 libEGL.so.1; do
 		have_lib "$so" || note_missing "$so"
 	done
 	if ! have_lib libasound.so.2 && ! have_lib libpulse.so.0; then
