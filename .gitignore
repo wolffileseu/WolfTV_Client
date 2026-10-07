@@ -30,6 +30,7 @@ etmain/ui/git_version.h
 *~
 *.sh
 !/misc/*.sh
+!/misc/wolftv/*.sh
 !/release.sh
 /.directory
 *.kdev4

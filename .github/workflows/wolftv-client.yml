@@ -14,27 +14,66 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  meta:
+    name: Versions and tag guards
+    runs-on: ubuntu-24.04
+    outputs:
+      wolftv: ${{ steps.ver.outputs.wolftv }}
+      etl_short: ${{ steps.ver.outputs.etl_short }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      # ETLVersion.cmake runs `git describe` without --match: an annotated tag of
+      # any name would replace "2.83-dirty" in ET_VERSION (etVersion userinfo /
+      # serverinfo). Release tags must be lightweight.
+      - name: Tag must be lightweight
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          type="$(git cat-file -t "$GITHUB_REF")"
+          if [ "$type" != commit ]; then
+            echo "::error::Tag $GITHUB_REF_NAME is annotated ($type). Use a lightweight tag: git tag $GITHUB_REF_NAME"
+            exit 1
+          fi
+
+      - name: Read versions
+        id: ver
+        run: |
+          wtv="$(sed -n 's/^set(WOLFTV_VERSION "\([0-9]*\.[0-9]*\.[0-9]*\)")/\1/p' cmake/ETLVersion.cmake)"
+          [ -n "$wtv" ] || { echo "::error::WOLFTV_VERSION not found"; exit 1; }
+          major="$(sed -n 's/^VERSION_MAJOR \([0-9]*\).*/\1/p' VERSION.txt)"
+          minor="$(sed -n 's/^VERSION_MINOR \([0-9]*\).*/\1/p' VERSION.txt)"
+          echo "wolftv=$wtv" >> "$GITHUB_OUTPUT"
+          echo "etl_short=$major.$minor" >> "$GITHUB_OUTPUT"
+          echo "WOLFTV_VERSION=$wtv, ET:Legacy short version=$major.$minor"
+
+      - name: Tag must match WOLFTV_VERSION
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          tagver="${GITHUB_REF_NAME#wolftv-}"
+          if [ "$tagver" != "${{ steps.ver.outputs.wolftv }}" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match WOLFTV_VERSION ${{ steps.ver.outputs.wolftv }}"
+            exit 1
+          fi
+
+  windows:
     name: Windows Win32 (MSVC)
+    needs: meta
     runs-on: windows-2022
     timeout-minutes: 90
-    permissions:
-      contents: write # GitHub Release on wolftv-* tags
     defaults:
       run:
         shell: pwsh
 
     steps:
       - name: Checkout (with submodules)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           submodules: recursive
           fetch-depth: 1
 
-      # ETLVersion.cmake runs `git describe` without --match: an annotated tag of
-      # any name would replace "2.83-dirty" in ET_VERSION, which is the etVersion
-      # userinfo / serverinfo string. Release tags must be lightweight, and all
-      # tags are dropped from the CI checkout before configuring.
+      # See the meta job: tags are dropped from the CI checkout before configuring.
       - name: Keep git describe tag-free
         run: |
           if ($env:GITHUB_REF -like 'refs/tags/*') {
@@ -145,7 +184,7 @@ jobs:
           "name=$name" >> $env:GITHUB_OUTPUT
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.pkg.outputs.name }}
           path: |
@@ -154,12 +193,246 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: GitHub Release
-        if: startsWith(github.ref, 'refs/tags/')
+  linux:
+    name: Linux ${{ matrix.arch }}
+    needs: meta
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # upstream ET:Legacy release images: CentOS 7 (glibc 2.17, multilib)
+          # for x86, Debian 11 cross toolchain for aarch64
+          - arch: x86_64
+            image: etlegacy/lnx-build:20240201125503
+            cmake_args: -DCROSS_COMPILE32=OFF
+            cc: gcc
+            cxx: g++
+            cpu: linux-x86_64
+          - arch: i386
+            image: etlegacy/lnx-build:20240201125503
+            cmake_args: -DCROSS_COMPILE32=ON
+            cc: gcc -m32
+            cxx: g++ -m32
+            cpu: linux-i386
+          - arch: aarch64
+            image: etlegacy/lnx-aarch64-build:20240206123350
+            cmake_args: -DCROSS_COMPILE32=OFF -DCMAKE_TOOLCHAIN_FILE=cmake/Toolchain-cross-aarch64-linux.cmake
+            cc: aarch64-linux-gnu-gcc
+            cxx: aarch64-linux-gnu-g++
+            cpu: linux-aarch64
+    env:
+      BUILD_DIR: build-linux-${{ matrix.arch }}
+      BIN: wolftv.${{ matrix.arch }}
+      IMAGE: ${{ matrix.image }}
+
+    steps:
+      - name: Checkout (with submodules)
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+          fetch-depth: 1
+
+      # See the meta job: tags are dropped from the CI checkout before configuring.
+      - name: Keep git describe tag-free
+        run: |
+          git tag -l | xargs -r git tag -d > /dev/null
+          if git describe --abbrev=7 > /dev/null 2>&1; then
+            echo "::error::git describe still resolves to $(git describe --abbrev=7)"
+            exit 1
+          fi
+
+      - name: Cache key
+        id: ck
+        run: echo "libs=$(git rev-parse HEAD:libs)" >> "$GITHUB_OUTPUT"
+
+      # Bundled-lib build cache, branch builds only: release tags always build clean.
+      - name: Restore build cache
+        id: cache
+        if: github.ref_type == 'branch'
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ env.BUILD_DIR }}
+          key: lnx-${{ matrix.arch }}-${{ steps.ck.outputs.libs }}-${{ hashFiles('CMakeLists.txt', 'cmake/**') }}
+          restore-keys: lnx-${{ matrix.arch }}-${{ steps.ck.outputs.libs }}-
+
+      - name: Pull build image
+        run: docker pull "$IMAGE"
+
+      - name: Configure and build (container)
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE:/code" -w /code \
+            --user "$(id -u):$(id -g)" -e HOME=/tmp \
+            -e BUILD_DIR -e CMAKE_ARGS="${{ matrix.cmake_args }}" \
+            -e CC="${{ matrix.cc }}" -e CXX="${{ matrix.cxx }}" \
+            "$IMAGE" bash -ec '
+              cmake -S . -B "$BUILD_DIR" -G Ninja -DCMAKE_BUILD_TYPE=Release $CMAKE_ARGS
+              cmake --build "$BUILD_DIR" -j"$(nproc)"
+            '
+
+      - name: Save build cache
+        if: github.ref_type == 'branch' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.BUILD_DIR }}
+          key: lnx-${{ matrix.arch }}-${{ steps.ck.outputs.libs }}-${{ hashFiles('CMakeLists.txt', 'cmake/**') }}
+
+      - name: Inspect binary (glibc baseline, dynamic deps, bundled libs)
+        run: |
+          f="$BUILD_DIR/$BIN"
+          file "$f"
+          echo "--- minimum glibc:"
+          readelf -W --dyn-syms "$f" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1
+          echo "--- NEEDED:"
+          readelf -d "$f" | sed -n 's/.*(NEEDED).*\[\(.*\)\].*/  \1/p'
+          echo "--- bundled libs (CMakeCache):"
+          grep -E '^BUNDLED_[A-Z0-9_]+:BOOL=' "$BUILD_DIR/CMakeCache.txt" | sed 's/^/  /'
+          grep -q '^FEATURE_AUTOUPDATE:BOOL=OFF' "$BUILD_DIR/CMakeCache.txt" || { echo "::error::autoupdate must be disabled"; exit 1; }
+
+      # ET_VERSION is a single string literal in the binary, so `strings` sees it
+      # exactly as the engine reports it (works for every arch).
+      - name: Verify version strings (protocol guard)
+        run: |
+          f="$BUILD_DIR/$BIN"
+          short="$(printf '%s' '${{ needs.meta.outputs.etl_short }}' | sed 's/\./\\./g')"
+          cpu='${{ matrix.cpu }}'
+          banner="WolfTV ${{ needs.meta.outputs.wolftv }} (based on ET:Legacy, GPLv3)"
+          strings -a "$f" | grep -Fxq "$banner" || { echo "::error::banner '$banner' not found"; exit 1; }
+          etv="$(strings -a "$f" | grep -E "^ET Legacy $short-dirty $cpu [A-Z][a-z]{2} [ 0-9][0-9] [0-9]{4}$" || true)"
+          [ -n "$etv" ] || { echo "::error::ET_VERSION 'ET Legacy ${{ needs.meta.outputs.etl_short }}-dirty $cpu <date>' not found"; strings -a "$f" | grep '^ET Legacy' || true; exit 1; }
+          echo "ET_VERSION: $etv"
+
+      - name: Run --version
+        run: |
+          if [ "${{ matrix.arch }}" = aarch64 ]; then
+            # aarch64 runs under qemu-user inside the cross image (arm64 userland installed)
+            docker run --rm -v "$GITHUB_WORKSPACE:/code" -w /code -e BUILD_DIR -e BIN "$IMAGE" bash -ec '
+              (apt-get update -qq && apt-get install -y -qq qemu-user > /dev/null) || { echo "qemu-user unavailable"; exit 0; }
+              qemu-aarch64 -L / "$BUILD_DIR/$BIN" --version || echo "::warning::could not run under qemu; verified via strings only"
+            ' | tee version.txt
+          else
+            docker run --rm -v "$GITHUB_WORKSPACE:/code" -w /code -e BUILD_DIR -e BIN "$IMAGE" \
+              bash -ec '"$BUILD_DIR/$BIN" --version' | tee version.txt
+            grep -q '^Client: ET Legacy ${{ needs.meta.outputs.etl_short }}-dirty ${{ matrix.cpu }} ' version.txt \
+              || { echo "::error::--version Client line mismatch"; exit 1; }
+          fi
+
+      - name: Package
+        id: pkg
+        run: |
+          ver='${{ needs.meta.outputs.wolftv }}'
+          name="WolfTV-$ver-linux-${{ matrix.arch }}"
+          stage="dist/stage"
+          mkdir -p "$stage/legacy"
+          cp "$BUILD_DIR/$BIN" "$stage/"
+          cp "$BUILD_DIR/legacy/wolftv_assets.pk3" "$stage/legacy/"
+          cp COPYING.txt "$stage/"
+          cp misc/wolftv/wolftv-setup.sh "$stage/"
+          cat > "$stage/README-WolfTV.txt" <<EOF
+          WolfTV $ver (Linux ${{ matrix.arch }})
+
+          Based on ET:Legacy (https://www.etlegacy.com), licensed under the GNU GPL v3
+          (see COPYING.txt). Source: https://github.com/wolffileseu/WolfTV_Client
+          (branch wolffiles-tv, tag wolftv-$ver for releases).
+
+          Install: copy $BIN and legacy/wolftv_assets.pk3 into an existing
+          ET:Legacy installation (fs_basepath). Original game data is not included.
+
+          System libraries: ./wolftv-setup.sh --check lists missing runtime
+          libraries; ./wolftv-setup.sh shows the install commands, asks y/N and
+          installs them with your package manager (sudo for that step only).
+
+          Mods: the 32-bit build (wolftv.i386) runs every mod. x86_64 and aarch64
+          builds only run mods that ship binaries for that architecture
+          (e.g. legacy, etjump, etrun, nitmod for x86_64).
+          EOF
+          chmod 755 "$stage/$BIN" "$stage/wolftv-setup.sh"
+          chmod 644 "$stage/legacy/wolftv_assets.pk3" "$stage/COPYING.txt" "$stage/README-WolfTV.txt"
+          tar --owner=0 --group=0 --numeric-owner -C "$stage" -czf "dist/$name.tar.gz" \
+            "$BIN" legacy/wolftv_assets.pk3 COPYING.txt README-WolfTV.txt wolftv-setup.sh
+
+          echo "Tarball:"; tar -tvzf "dist/$name.tar.gz"
+          entries="$(tar -tzf "dist/$name.tar.gz" | sort | tr '\n' '|')"
+          expected="$(printf '%s\n' COPYING.txt README-WolfTV.txt "$BIN" legacy/wolftv_assets.pk3 wolftv-setup.sh | sort | tr '\n' '|')"
+          [ "$entries" = "$expected" ] || { echo "::error::unexpected tarball content: $entries"; exit 1; }
+          tar -tvzf "dist/$name.tar.gz" wolftv-setup.sh | grep -q '^-rwxr-xr-x' || { echo "::error::wolftv-setup.sh must be 755"; exit 1; }
+          if tar -tzf "dist/$name.tar.gz" | grep -q '\.so'; then echo "::error::no shared libraries in the tarball"; exit 1; fi
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
+      - name: Setup script check (this runner)
+        run: |
+          bash -n misc/wolftv/wolftv-setup.sh
+          shellcheck -S error misc/wolftv/wolftv-setup.sh
+          rc=0; bash dist/stage/wolftv-setup.sh --check || rc=$?
+          echo "wolftv-setup.sh --check exit code: $rc (1 = something missing)"
+          [ "$rc" -le 1 ] || exit 1
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.pkg.outputs.name }}
+          path: dist/${{ steps.pkg.outputs.name }}.tar.gz
+          if-no-files-found: error
+          retention-days: 30
+
+  setup-script:
+    name: wolftv-setup.sh on ${{ matrix.distro }}
+    needs: [meta, linux]
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        distro: ["ubuntu:24.04", "debian:12", "fedora:latest", "archlinux:latest", "opensuse/tumbleweed:latest"]
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: WolfTV-*-linux-*
+          path: dist
+          merge-multiple: true
+
+      - name: --check for x86_64 and i386
+        run: |
+          for arch in x86_64 i386; do
+            mkdir -p "t/$arch"
+            tar -xzf dist/WolfTV-*-linux-$arch.tar.gz -C "t/$arch"
+          done
+          docker run --rm -v "$PWD/t:/t" "${{ matrix.distro }}" bash -c '
+            for arch in x86_64 i386; do
+              echo "===== $arch"
+              out="$(cd /t/$arch && ./wolftv-setup.sh --check 2>&1)"; rc=$?
+              printf "%s\n" "$out"
+              echo "exit code: $rc"
+              case "$out" in *"unbound variable"* | *"syntax error"* | *"command not found"*) exit 1 ;; esac
+              printf "%s" "$out" | grep -q "^Binary : wolftv.$arch" || exit 1
+              [ "$rc" -le 1 ] || exit 1
+            done
+          '
+
+  release:
+    name: GitHub Release
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [meta, windows, linux, setup-script]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: WolfTV-*
+          path: dist
+          merge-multiple: true
+
+      - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $n = '${{ steps.pkg.outputs.name }}'
-          gh release create '${{ github.ref_name }}' "dist/$n.zip" "dist/wolftv.pdb" `
-            --title "WolfTV ${{ steps.ver.outputs.wolftv }}" `
-            --notes "WolfTV ${{ steps.ver.outputs.wolftv }} (based on ET:Legacy, GPLv3). Windows Win32 build. wolftv.pdb holds the matching debug symbols for crash analysis (keep it next to wolftv.exe or in the symbol path)."
+          ver='${{ needs.meta.outputs.wolftv }}'
+          ls -l dist
+          gh release create '${{ github.ref_name }}' --repo '${{ github.repository }}' \
+            "dist/WolfTV-$ver-win-x86.zip" dist/wolftv.pdb \
+            "dist/WolfTV-$ver-linux-x86_64.tar.gz" \
+            "dist/WolfTV-$ver-linux-i386.tar.gz" \
+            "dist/WolfTV-$ver-linux-aarch64.tar.gz" \
+            --title "WolfTV $ver" \
+            --notes "WolfTV $ver (based on ET:Legacy, GPLv3). Windows Win32 build plus Linux x86_64, i386 and aarch64 builds. wolftv.pdb holds the matching Windows debug symbols for crash analysis (keep it next to wolftv.exe or in the symbol path). On Linux run ./wolftv-setup.sh --check to list missing system libraries. The i386 builds (Windows win-x86, linux-i386) run every mod; x86_64/aarch64 only mods that ship binaries for that architecture."

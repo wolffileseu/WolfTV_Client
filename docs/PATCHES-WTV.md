@@ -363,23 +363,63 @@ must exclude `legacy/wolftv_assets.pk3`.
 
 ## CI and releases
 
-`.github/workflows/wolftv-client.yml` builds on `windows-2022` (MSVC,
-Win32) with the same commands as the local build
-(`cmake -B build-wolftv -A Win32`, `cmake --build build-wolftv --config Release`).
-The upstream ET:Legacy workflows live unchanged in
-`.github/workflows-upstream-disabled/` and never run.
+`.github/workflows/wolftv-client.yml` (jobs: `meta`, `windows`, `linux` x3,
+`setup-script`, `release`). The upstream ET:Legacy workflows live unchanged
+in `.github/workflows-upstream-disabled/` and never run.
 
-- Push to `wolffiles-tv`: build, checks, artifact `WolfTV-<ver>-win-x86`
-  (zip + `wolftv.pdb`, kept 30 days).
-- Push of a tag `wolftv-X.Y.Z`: same, plus a GitHub Release with
-  `WolfTV-X.Y.Z-win-x86.zip` (`wolftv.exe`, `legacy/wolftv_assets.pk3`,
-  `COPYING.txt`, `README-WolfTV.txt`) and `wolftv.pdb` as a separate asset.
+- **windows**: `windows-2022`, MSVC, Win32, same commands as the local build
+  (`cmake -B build-wolftv -A Win32`, `cmake --build build-wolftv --config Release`).
+- **linux** (matrix `x86_64`, `i386`, `aarch64`): built with `docker run`
+  inside the upstream ET:Legacy release images, pinned by tag:
+  `etlegacy/lnx-build:20240201125503` (CentOS 7, glibc 2.17, multilib;
+  x86_64 with `-DCROSS_COMPILE32=OFF`, i386 with `-DCROSS_COMPILE32=ON` and
+  `CC="gcc -m32"`) and `etlegacy/lnx-aarch64-build:20240206123350`
+  (Debian 11, cross toolchain `cmake/Toolchain-cross-aarch64-linux.cmake`).
+  The org has no arm64 runners (free plan), so aarch64 is cross-compiled
+  like upstream and its `--version` is run under qemu-user (best effort;
+  the version check itself uses `strings`). The bundled-lib build dir is
+  cached per arch on branch builds; tags always build clean.
+- **setup-script**: runs `wolftv-setup.sh --check` for the x86_64 and i386
+  tarballs in Ubuntu, Debian, Fedora, Arch and openSUSE containers.
+- **release** (tags only): one GitHub Release with all assets.
 
-The job fails if `wolftv.exe --version` does not print the expected banner,
-if the `Client:` line (ET_VERSION, sent as `etVersion` userinfo and server
-info `version`) differs from `ET Legacy <major>.<minor>-dirty win-x86 <date>`,
-if `autoupdate` is in the build features, if the tag does not match
-`WOLFTV_VERSION`, or if the zip holds anything else (no DLLs).
+Outputs (push: artifacts kept 30 days; tag `wolftv-X.Y.Z`: release assets):
+
+| Asset | Content |
+|---|---|
+| `WolfTV-X.Y.Z-win-x86.zip` | `wolftv.exe`, `legacy/wolftv_assets.pk3`, `COPYING.txt`, `README-WolfTV.txt` |
+| `wolftv.pdb` | Windows debug symbols |
+| `WolfTV-X.Y.Z-linux-<arch>.tar.gz` | `wolftv.<arch>`, `legacy/wolftv_assets.pk3`, `COPYING.txt`, `README-WolfTV.txt`, `wolftv-setup.sh` (755) |
+
+Release matrix (the client loads the mod's cgame/ui for its own architecture):
+
+| Build | Runs these mods |
+|---|---|
+| Windows `win-x86` | all mods (32-bit, like ET 2.60b) |
+| Linux `i386` | all mods, including 32-bit-only ones; needs 32-bit libraries on x86_64 hosts (`wolftv-setup.sh`) |
+| Linux `x86_64` | only mods that ship x86_64 binaries (legacy, etjump, etrun, nitmod, ...) |
+| Linux `aarch64` | only mods that ship aarch64 binaries (legacy) |
+
+Every build job fails if the WolfTV banner is wrong, if the ET_VERSION
+string (sent as `etVersion` userinfo and server info `version`) is not
+`ET Legacy <major>.<minor>-dirty <cpu> <date>` (`win-x86`, `linux-x86_64`,
+`linux-i386`, `linux-aarch64`), if autoupdate is enabled, or if the
+package holds anything else than listed above (no DLLs / shared libs). The
+`meta` job rejects annotated tags and tags that differ from `WOLFTV_VERSION`.
+
+### Linux runtime libraries (`wolftv-setup.sh`)
+
+`misc/wolftv/wolftv-setup.sh` ships in every Linux tarball. It finds the
+`wolftv.<arch>` next to it, detects the distro family (apt, dnf, pacman,
+zypper; anything else: it lists the missing libraries and exits) and checks
+the binary's `NEEDED` libraries plus those SDL loads at runtime (X11, ALSA /
+PulseAudio). For `i386` on x86_64 it also checks the 32-bit loader/libc and
+the 32-bit mesa OpenGL driver, and on Debian/Ubuntu adds
+`dpkg --add-architecture i386` to the plan; with an NVIDIA driver it points
+to the vendor's 32-bit GL package instead of installing it. It prints the
+exact commands and installs only after `y` (sudo only for that step;
+non-interactive runs install nothing). `--check` reports only. Re-running is
+safe: only missing packages are installed.
 
 Release builds emit `wolftv.pdb` (`/Zi`, `/DEBUG /OPT:REF /OPT:ICF`,
 `/PDBALTPATH:%_PDB%`, see `cmake/ETLBuildClient.cmake`). Keep the pdb under
