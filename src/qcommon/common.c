@@ -2808,7 +2808,7 @@ void Com_Init(char *commandLine)
 	qboolean          test;
 
 	Com_Printf(S_COLOR_GREEN "%s\n", WOLFTV_BANNER);
-	Com_Printf(S_COLOR_GREEN "%s\n", ET_VERSION);
+	Com_Printf(S_COLOR_GREEN "%s\n", WOLFTV_BUILD_BANNER);
 
 	if (setjmp(abortframe))
 	{

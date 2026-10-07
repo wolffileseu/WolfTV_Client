@@ -54,4 +54,11 @@ const char etlegacy_product_build_features[] = ETL_BUILD_FEATURES;
 const char etlegacy_version_id[] = ETL_BUILD_VERSION_ID;
 
 const char wolftv_version[] = WTV_BUILD_VERSION;
-const char wolftv_banner[]  = WOLFTV_LABEL " " WTV_BUILD_VERSION " (based on ET:Legacy " WTV_BUILD_BASE_ETL_VERSION ", GPLv3)";
+const char wolftv_banner[]  = WOLFTV_LABEL " " WTV_BUILD_VERSION " (based on ET:Legacy, GPLv3)";
+
+// Display-only build line. Never use for etVersion/serverinfo - those must stay ET_VERSION.
+#ifdef ETLEGACY_DEBUG
+const char wolftv_build_banner[] = WOLFTV_LABEL " " WTV_BUILD_VERSION " " CPUSTRING " " __DATE__ " DEBUG";
+#else
+const char wolftv_build_banner[] = WOLFTV_LABEL " " WTV_BUILD_VERSION " " CPUSTRING " " __DATE__;
+#endif
