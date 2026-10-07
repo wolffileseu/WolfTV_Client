@@ -216,11 +216,13 @@ jobs:
             cc: gcc -m32
             cxx: g++ -m32
             cpu: linux-i386
+          # no CC/CXX: the toolchain file selects the cross compiler, and bundled
+          # OpenAL builds host tools (bin2h, bsincgen) with the native compiler
           - arch: aarch64
             image: etlegacy/lnx-aarch64-build:20240206123350
             cmake_args: -DCROSS_COMPILE32=OFF -DCMAKE_TOOLCHAIN_FILE=cmake/Toolchain-cross-aarch64-linux.cmake
-            cc: aarch64-linux-gnu-gcc
-            cxx: aarch64-linux-gnu-g++
+            cc: ""
+            cxx: ""
             cpu: linux-aarch64
     env:
       BUILD_DIR: build-linux-${{ matrix.arch }}
@@ -262,10 +264,14 @@ jobs:
 
       - name: Configure and build (container)
         run: |
+          cc_env=()
+          if [ -n "${{ matrix.cc }}" ]; then
+            cc_env=(-e "CC=${{ matrix.cc }}" -e "CXX=${{ matrix.cxx }}")
+          fi
           docker run --rm -v "$GITHUB_WORKSPACE:/code" -w /code \
             --user "$(id -u):$(id -g)" -e HOME=/tmp \
             -e BUILD_DIR -e CMAKE_ARGS="${{ matrix.cmake_args }}" \
-            -e CC="${{ matrix.cc }}" -e CXX="${{ matrix.cxx }}" \
+            "${cc_env[@]}" \
             "$IMAGE" bash -ec '
               cmake -S . -B "$BUILD_DIR" -G Ninja -DCMAKE_BUILD_TYPE=Release $CMAKE_ARGS
               cmake --build "$BUILD_DIR" -j"$(nproc)"
