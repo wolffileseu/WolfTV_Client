@@ -1,0 +1,162 @@
+name: WolfTV client
+
+on:
+  push:
+    branches: [wolffiles-tv]
+    tags: ["wolftv-*"]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Windows Win32 (MSVC)
+    runs-on: windows-2022
+    timeout-minutes: 90
+    permissions:
+      contents: write # GitHub Release on wolftv-* tags
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Checkout (with submodules)
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 1
+
+      # ETLVersion.cmake runs `git describe` without --match: an annotated tag of
+      # any name would replace "2.83-dirty" in ET_VERSION, which is the etVersion
+      # userinfo / serverinfo string. Release tags must be lightweight, and all
+      # tags are dropped from the CI checkout before configuring.
+      - name: Keep git describe tag-free
+        run: |
+          if ($env:GITHUB_REF -like 'refs/tags/*') {
+            $type = git cat-file -t $env:GITHUB_REF
+            if ($type -ne 'commit') {
+              throw "Tag $env:GITHUB_REF_NAME is annotated ($type). Use a lightweight tag: git tag $env:GITHUB_REF_NAME"
+            }
+          }
+          git tag -l | ForEach-Object { git tag -d $_ | Out-Null }
+          $d = git describe --abbrev=7 2>$null
+          if ($d) { throw "git describe still resolves to '$d'" }
+
+      - name: Read versions
+        id: ver
+        run: |
+          $m = Select-String -Path cmake/ETLVersion.cmake -Pattern 'set\(WOLFTV_VERSION "([0-9]+\.[0-9]+\.[0-9]+)"\)'
+          if (-not $m) { throw "WOLFTV_VERSION not found in cmake/ETLVersion.cmake" }
+          $wtv = $m.Matches[0].Groups[1].Value
+          $vt = Get-Content VERSION.txt -Raw
+          $major = [regex]::Match($vt, 'VERSION_MAJOR (\d+)').Groups[1].Value
+          $minor = [regex]::Match($vt, 'VERSION_MINOR (\d+)').Groups[1].Value
+          "wolftv=$wtv" >> $env:GITHUB_OUTPUT
+          "etl_short=$major.$minor" >> $env:GITHUB_OUTPUT
+          "WOLFTV_VERSION=$wtv, ET:Legacy short version=$major.$minor"
+
+      - name: Tag must match WOLFTV_VERSION
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          $tagVer = '${{ github.ref_name }}' -replace '^wolftv-', ''
+          if ($tagVer -ne '${{ steps.ver.outputs.wolftv }}') {
+            throw "Tag ${{ github.ref_name }} does not match WOLFTV_VERSION ${{ steps.ver.outputs.wolftv }}"
+          }
+
+      # Same commands as the local build; repo defaults set BUILD_SERVER,
+      # BUILD_MOD, RENDERER_DYNAMIC and FEATURE_AUTOUPDATE to OFF.
+      - name: Configure
+        run: cmake -B build-wolftv -A Win32
+
+      - name: Build
+        run: cmake --build build-wolftv --config Release -- /m
+
+      - name: Verify version strings (protocol guard)
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'version.txt'
+          $p = Start-Process build-wolftv\wolftv.exe -ArgumentList '--version' -NoNewWindow -Wait -PassThru -RedirectStandardOutput $out
+          $lines = Get-Content $out
+          $lines
+          if ($p.ExitCode -ne 0) { throw "wolftv.exe --version exited with $($p.ExitCode)" }
+
+          $banner = "WolfTV ${{ steps.ver.outputs.wolftv }} (based on ET:Legacy, GPLv3)"
+          if ($lines[0] -ne $banner) { throw "Banner mismatch: '$($lines[0])' != '$banner'" }
+
+          # ET_VERSION must stay exactly as in the local build
+          $short = [regex]::Escape('${{ steps.ver.outputs.etl_short }}')
+          $client = $lines | Where-Object { $_ -like 'Client:*' }
+          if ($client -notmatch "^Client: ET Legacy $short-dirty win-x86 [A-Z][a-z]{2} [ \d]\d \d{4}$") {
+            throw "ET_VERSION changed: '$client'"
+          }
+
+          $features = $lines | Where-Object { $_ -like 'Build features:*' }
+          if ($features -match 'autoupdate') { throw "autoupdate must be disabled: $features" }
+
+      - name: Package
+        id: pkg
+        run: |
+          $ver = '${{ steps.ver.outputs.wolftv }}'
+          $name = "WolfTV-$ver-win-x86"
+          $stage = Join-Path 'dist' $name
+          New-Item -ItemType Directory -Force (Join-Path $stage 'legacy') | Out-Null
+          Copy-Item build-wolftv\wolftv.exe $stage
+          Copy-Item build-wolftv\legacy\wolftv_assets.pk3 (Join-Path $stage 'legacy')
+          Copy-Item COPYING.txt $stage
+          @(
+            "WolfTV $ver"
+            ""
+            "Based on ET:Legacy (https://www.etlegacy.com), licensed under the GNU GPL v3"
+            "(see COPYING.txt). Source: https://github.com/wolffileseu/WolfTV_Client"
+            "(branch wolffiles-tv, tag wolftv-$ver for releases)."
+            ""
+            "Install: copy wolftv.exe and legacy/wolftv_assets.pk3 into an existing"
+            "ET:Legacy installation (fs_basepath). Original game data is not included."
+          ) | Set-Content -Path (Join-Path $stage 'README-WolfTV.txt') -Encoding utf8
+          # name must stay wolftv.pdb: the exe references it via /PDBALTPATH:%_PDB%
+          Copy-Item build-wolftv\wolftv.pdb (Join-Path 'dist' 'wolftv.pdb')
+
+          # entries written explicitly so names always use forward slashes
+          Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+          $zip = Join-Path (Resolve-Path 'dist') "$name.zip"
+          $root = (Resolve-Path $stage).Path
+          $za = [System.IO.Compression.ZipFile]::Open($zip, 'Create')
+          Get-ChildItem $root -Recurse -File | ForEach-Object {
+            $rel = $_.FullName.Substring($root.Length + 1).Replace('\', '/')
+            [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($za, $_.FullName, $rel, 'Optimal') | Out-Null
+          }
+          $za.Dispose()
+
+          $z = [System.IO.Compression.ZipFile]::OpenRead($zip)
+          $entries = $z.Entries | ForEach-Object { $_.FullName } | Sort-Object
+          $z.Dispose()
+          "Zip entries:"; $entries
+          $expected = @('COPYING.txt', 'legacy/wolftv_assets.pk3', 'README-WolfTV.txt', 'wolftv.exe') | Sort-Object
+          if (($entries -join '|') -ne ($expected -join '|')) { throw "Unexpected zip content" }
+          if ($entries -match '\.dll$') { throw "Zip must not contain DLLs" }
+
+          "name=$name" >> $env:GITHUB_OUTPUT
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.pkg.outputs.name }}
+          path: |
+            dist/${{ steps.pkg.outputs.name }}.zip
+            dist/wolftv.pdb
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $n = '${{ steps.pkg.outputs.name }}'
+          gh release create '${{ github.ref_name }}' "dist/$n.zip" "dist/wolftv.pdb" `
+            --title "WolfTV ${{ steps.ver.outputs.wolftv }}" `
+            --notes "WolfTV ${{ steps.ver.outputs.wolftv }} (based on ET:Legacy, GPLv3). Windows Win32 build. wolftv.pdb holds the matching debug symbols for crash analysis (keep it next to wolftv.exe or in the symbol path)."

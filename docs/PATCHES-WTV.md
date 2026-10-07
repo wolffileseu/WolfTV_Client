@@ -361,6 +361,48 @@ Rules for content: images and shaders only, never `.menu`/`.cfg` files or
 binaries (see `wolftv/assets/README.md`). The WolfTV agent's PK3 cleanup
 must exclude `legacy/wolftv_assets.pk3`.
 
+## CI and releases
+
+`.github/workflows/wolftv-client.yml` builds on `windows-2022` (MSVC,
+Win32) with the same commands as the local build
+(`cmake -B build-wolftv -A Win32`, `cmake --build build-wolftv --config Release`).
+The upstream ET:Legacy workflows live unchanged in
+`.github/workflows-upstream-disabled/` and never run.
+
+- Push to `wolffiles-tv`: build, checks, artifact `WolfTV-<ver>-win-x86`
+  (zip + `wolftv.pdb`, kept 30 days).
+- Push of a tag `wolftv-X.Y.Z`: same, plus a GitHub Release with
+  `WolfTV-X.Y.Z-win-x86.zip` (`wolftv.exe`, `legacy/wolftv_assets.pk3`,
+  `COPYING.txt`, `README-WolfTV.txt`) and `wolftv.pdb` as a separate asset.
+
+The job fails if `wolftv.exe --version` does not print the expected banner,
+if the `Client:` line (ET_VERSION, sent as `etVersion` userinfo and server
+info `version`) differs from `ET Legacy <major>.<minor>-dirty win-x86 <date>`,
+if `autoupdate` is in the build features, if the tag does not match
+`WOLFTV_VERSION`, or if the zip holds anything else (no DLLs).
+
+Release builds emit `wolftv.pdb` (`/Zi`, `/DEBUG /OPT:REF /OPT:ICF`,
+`/PDBALTPATH:%_PDB%`, see `cmake/ETLBuildClient.cmake`). Keep the pdb under
+that name; the exe references it by name.
+
+### Tags must be lightweight
+
+`cmake/ETLVersion.cmake` runs `git describe` without `--match`. Lightweight
+tags are ignored by it, but an annotated tag of any name (also
+`wolftv-1.0.0`) would replace `2.83-dirty` in ET_VERSION and change the
+protocol-visible version string. CI rejects annotated tags and deletes all
+tags from its checkout before configuring. Locally: never create annotated
+tags (`git tag -a`/`-s`) in this repo and do not fetch upstream `v*` tags.
+
+### Release process
+
+1. Bump `set(WOLFTV_VERSION "X.Y.Z")` in `cmake/ETLVersion.cmake`.
+2. Commit (`wtv: release X.Y.Z`) and push `wolffiles-tv`; wait for the
+   branch build to pass.
+3. Create a **lightweight** tag on that commit: `git tag wolftv-X.Y.Z`.
+4. Push the tag: `git push wolftv wolftv-X.Y.Z`. CI builds and publishes the
+   release.
+
 ## Smoke tests (localhost, no game server needed)
 
 1. `./etl +set cl_wtvPort 8790`

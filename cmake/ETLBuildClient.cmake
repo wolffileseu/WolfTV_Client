@@ -69,6 +69,17 @@ if(NOT APPLE AND NOT ANDROID)
 	set_target_properties(etl PROPERTIES OUTPUT_NAME "wolftv")
 endif()
 
+# WolfTV: Release also emits wolftv.pdb for crash debugging. /Zi only adds debug
+# info; /OPT:REF,ICF restore the optimizations /DEBUG would otherwise turn off;
+# /PDBALTPATH keeps the build machine's path out of the exe.
+if(MSVC)
+	target_compile_options(etl PRIVATE $<$<CONFIG:Release>:/Zi>)
+	if(TARGET renderer1)
+		target_compile_options(renderer1 PRIVATE $<$<CONFIG:Release>:/Zi>)
+	endif()
+	set_property(TARGET etl APPEND_STRING PROPERTY LINK_FLAGS_RELEASE " /DEBUG /OPT:REF /OPT:ICF /PDBALTPATH:%_PDB%")
+endif()
+
 if((UNIX OR ETL_ARM) AND NOT APPLE AND NOT ANDROID)
 	set_target_properties(etl PROPERTIES SUFFIX "${BIN_SUFFIX}")
 endif()
