@@ -182,6 +182,25 @@ pkg_base() {
 	esac
 }
 
+apt_has_candidate() {
+	LC_ALL=C apt-cache policy "$1" 2>/dev/null | grep -q 'Candidate: [^(]'
+}
+
+# apt package name that can actually be installed: Debian/Ubuntu's 64-bit
+# time_t transition renamed some libraries (libasound2 -> libasound2t64) and
+# left the old name as a purely virtual package. Without package lists the
+# base name is kept and resolved again after `apt-get update`.
+apt_name() {
+	local name="$1" arch="${2:-}"
+	if apt_has_candidate "$name$arch"; then
+		echo "$name$arch"
+	elif apt_has_candidate "${name}t64$arch"; then
+		echo "${name}t64$arch"
+	else
+		echo "$name$arch"
+	fi
+}
+
 # full package spec for the binary's ABI
 pkg_for() {
 	local so="$1" base
@@ -190,9 +209,9 @@ pkg_for() {
 			base="$(pkg_base "$so")"
 			[ -z "$base" ] && return 1
 			if [ "$ARCH" = i386 ] && [ "$HOST" = x86_64 ]; then
-				echo "$base:i386"
+				apt_name "$base" ":i386"
 			else
-				echo "$base"
+				apt_name "$base"
 			fi
 			;;
 		pacman)
@@ -424,8 +443,10 @@ for s in "${EXTRA_STEPS[@]+"${EXTRA_STEPS[@]}"}"; do
 done
 if [ "$rc" -eq 0 ] && [ "$FAMILY" = apt ]; then
 	run apt-get update || rc=1
+	# re-resolve package names with the fresh (possibly i386) package lists
+	[ "$rc" -eq 0 ] && analyse
 fi
-if [ "$rc" -eq 0 ]; then
+if [ "$rc" -eq 0 ] && [ "${#PKGS[@]}" -gt 0 ]; then
 	# shellcheck disable=SC2046
 	run $(install_cmd) || rc=1
 fi

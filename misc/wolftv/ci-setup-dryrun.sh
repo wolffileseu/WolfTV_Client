@@ -18,6 +18,11 @@ if command -v pacman >/dev/null 2>&1; then
 	pacman -Sy --noconfirm >/dev/null || fail=1
 fi
 
+# Debian/Ubuntu: a real system has package lists; a fresh container does not
+if command -v apt-get >/dev/null 2>&1; then
+	apt-get update >/dev/null || fail=1
+fi
+
 simulate() {
 	local -a cmd=("$@")
 	local rc=0 txt
