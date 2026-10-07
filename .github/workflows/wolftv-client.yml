@@ -158,6 +158,11 @@ jobs:
             ""
             "Install: copy wolftv.exe and legacy/wolftv_assets.pk3 into an existing"
             "ET:Legacy installation (fs_basepath). Original game data is not included."
+            ""
+            "Remote desktop: in RDP/VNC sessions the menu mouse switches to absolute"
+            "mode automatically (in_wtvMouseMode 2). If the menu still ignores the"
+            "mouse, set +set in_wtvMouseMode 1; in_wtvMouseMode 0 restores the stock"
+            "behaviour, +set in_wtvMouseDebug 1 logs mouse input once per second."
           ) | Set-Content -Path (Join-Path $stage 'README-WolfTV.txt') -Encoding utf8
           # name must stay wolftv.pdb: the exe references it via /PDBALTPATH:%_PDB%
           Copy-Item build-wolftv\wolftv.pdb (Join-Path 'dist' 'wolftv.pdb')
@@ -377,6 +382,12 @@ jobs:
           Mods: the 32-bit build (wolftv.i386) runs every mod. x86_64 and aarch64
           builds only run mods that ship binaries for that architecture
           (e.g. legacy, etjump, etrun, nitmod for x86_64).
+
+          Remote desktop: under xrdp/VNC the menu mouse switches to absolute mode
+          automatically (in_wtvMouseMode 2, detects XRDP_SESSION/VNCDESKTOP or a
+          relative mouse that delivers no motion). If the menu still ignores the
+          mouse, start with +set in_wtvMouseMode 1; in_wtvMouseMode 0 restores the
+          stock behaviour, +set in_wtvMouseDebug 1 logs mouse input once per second.
           EOF
           chmod 755 "$stage/$BIN" "$stage/wolftv-setup.sh"
           chmod 644 "$stage/legacy/wolftv_assets.pk3" "$stage/COPYING.txt" "$stage/README-WolfTV.txt"

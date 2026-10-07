@@ -320,6 +320,51 @@ are still written and the ring maintained.
     active segment and re-arm `round_start`.
 - `src/sdl/sdl_glimp.c`
   - `SDL_CreateWindow` — uses `cl_wtvTitle` when non-empty.
+- `src/sdl/sdl_input.c` (remote desktop mouse, see above)
+  - `IN_Init` — registers `in_wtvMouseMode` / `in_wtvMouseDebug`, logs the mode.
+  - `IN_ActivateMouse` / `IN_DeactivateMouse` — absolute mode setup / cursor restore.
+  - `IN_ProcessEvents` (`SDL_MOUSEMOTION`) — statistics, absolute deltas.
+  - `IN_Frame` — `IN_WtvMouseFrame()` (auto switch, debug log).
+
+## Remote desktop mouse (`in_wtvMouseMode`, `in_wtvMouseDebug`)
+
+Under remote desktops (xrdp, VNC, Windows RDP) the pointer is an absolute
+device and SDL's relative mouse mode often delivers no motion at all: the
+system cursor vanishes and the menus do not react. The ET UI only receives
+deltas (`SE_MOUSE` -> `CL_MouseEvent` -> `UI_MOUSE_EVENT`) and draws its own
+cursor, so the engine (`src/sdl/sdl_input.c`) can feed it from absolute
+positions instead. Like the autoupdater change this is a deliberate exception
+to the "behind `cl_wtvPort > 0`" rule: it is for interactive use and applies to
+every launch. `in_wtvMouseMode 0` restores the exact upstream behaviour.
+
+| Cvar | Default | Purpose |
+|---|---|---|
+| `in_wtvMouseMode` | `2` | `0` upstream relative mouse, `1` absolute mouse in menus/UI, `2` auto (`CVAR_ARCHIVE`) |
+| `in_wtvMouseDebug` | `0` | `1` logs mouse statistics once per second (`CVAR_TEMP`) |
+
+- **Absolute mode** is used only in cursor contexts (`KEYCATCH_UI`,
+  `KEYCATCH_CGAME`). There SDL relative mode and the window grab are off, the
+  absolute `SDL_MOUSEMOTION` x/y become deltas (y corrected for the widescreen
+  ratio so the UI cursor stays under the pointer), the UI cursor is homed to
+  the pointer on every (re)entry, and the system cursor is hidden only while it
+  is over the window. Leaving the window or losing focus shows the system
+  cursor again; nothing is warped. In-game mouselook (no catcher) always uses
+  the upstream relative path in every mode.
+- **Auto** (`2`) chooses absolute at startup when `XRDP_SESSION` or
+  `VNCDESKTOP` is set or Windows reports `SM_REMOTESESSION`. Otherwise it
+  starts upstream-relative and switches to absolute once, if relative mode
+  delivers no motion for 2 s in a cursor context while the window has focus
+  and the pointer position (`SDL_GetGlobalMouseState`) keeps changing.
+- Startup log: `WolfTV mouse: in_wtvMouseMode <n> -> ...` with the reason;
+  a runtime switch logs `... switching to absolute mouse in menus/UI: ...`.
+- `in_wtvMouseDebug 1` prints once per second:
+  `wtvmouse: motion events N, xrel sum X, yrel sum Y, last abs x,y | mode
+  relative|absolute|inactive (in_wtvMouseMode n[, auto->absolute]) | SDL
+  relative r, grab g | focus input i mouse m | catcher 0x..`.
+
+Note: with `in_mouse 1` upstream forces `SDL_HINT_MOUSE_RELATIVE_MODE_WARP`
+to `0` with override priority, so the `SDL_MOUSE_RELATIVE_MODE_WARP`
+environment variable has no effect; `in_mouse 2` selects warp mode.
 
 ## Upstream autoupdater disabled
 

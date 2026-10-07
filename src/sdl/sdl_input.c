@@ -41,6 +41,10 @@
 #include "../client/client.h"
 #include "../sys/sys_local.h"
 
+#ifdef _WIN32
+#include <windows.h> // GetSystemMetrics(SM_REMOTESESSION) - Wolffiles TV
+#endif
+
 static cvar_t *in_keyboardDebug = NULL;
 
 static cvar_t *in_mouse = NULL;
@@ -48,6 +52,43 @@ static cvar_t *in_nograb;
 
 static qboolean mouseAvailable = qfalse;
 static qboolean mouseActive    = qfalse;
+
+#ifndef __ANDROID__
+/* Wolffiles TV - absolute mouse fallback for remote desktops (xrdp/VNC/RDP).
+ * Remote desktop pointers are absolute devices and often deliver no relative
+ * motion, so SDL relative mode gives the UI nothing. In cursor contexts
+ * (KEYCATCH_UI / KEYCATCH_CGAME) the absolute window position is turned into
+ * deltas instead. In-game mouselook always uses the upstream relative path.
+ * in_wtvMouseMode 0 = upstream, 1 = absolute, 2 = auto (default). */
+#define WTV_MOUSE_HOME      100000 // delta that clamps the UI cursor to 0,0
+#define WTV_AUTO_WINDOW_MS  2000
+#define WTV_AUTO_MIN_MOVES  3
+
+static cvar_t *in_wtvMouseMode  = NULL;
+static cvar_t *in_wtvMouseDebug = NULL;
+
+static struct
+{
+	qboolean absActive;        // absolute handling currently applied
+	qboolean autoAbsolute;     // auto mode decided on absolute
+	const char *autoReason;
+	qboolean haveLast;         // last absolute position valid (else re-home)
+	int lastX, lastY;
+	float yRemainder;
+
+	// auto detection (relative mode active, window focused, cursor context)
+	int windowStart;
+	int relMoves;
+	int absMoves;
+	int lastGlobalX, lastGlobalY;
+
+	// in_wtvMouseDebug, reset every second
+	int dbgStart;
+	int dbgEvents;
+	int dbgSumXrel, dbgSumYrel;
+	int dbgLastX, dbgLastY;
+} wtvMouse;
+#endif
 
 static SDL_GameController *gamepad              = NULL;
 static SDL_Joystick       *stick                = NULL;
@@ -671,6 +712,212 @@ static void IN_GrabMouse(qboolean grab, qboolean relative)
 	}
 }
 
+#ifndef __ANDROID__
+/**
+ * @brief Wolffiles TV - menus/UI and cgame cursor catchers use a cursor; plain
+ * in-game mouselook does not and always keeps the upstream relative path.
+ */
+static qboolean IN_WtvCursorContext(void)
+{
+	return (Key_GetCatcher() & (KEYCATCH_UI | KEYCATCH_CGAME)) ? qtrue : qfalse;
+}
+
+/**
+ * @brief Wolffiles TV - should the absolute mouse path be used right now?
+ */
+static qboolean IN_WtvAbsoluteWanted(void)
+{
+	if (!in_wtvMouseMode || !IN_WtvCursorContext())
+	{
+		return qfalse;
+	}
+
+	switch (in_wtvMouseMode->integer)
+	{
+	case 0:
+		return qfalse;
+	case 1:
+		return qtrue;
+	default:
+		return wtvMouse.autoAbsolute;
+	}
+}
+
+/**
+ * @brief Wolffiles TV - clear indicator that we run inside a remote desktop
+ * @return reason string or NULL
+ */
+static const char *IN_WtvRemoteSession(void)
+{
+#ifdef _WIN32
+	if (GetSystemMetrics(SM_REMOTESESSION))
+	{
+		return "Windows remote desktop session (SM_REMOTESESSION)";
+	}
+#endif
+	if (getenv("XRDP_SESSION"))
+	{
+		return "XRDP_SESSION is set";
+	}
+	if (getenv("VNCDESKTOP"))
+	{
+		return "VNCDESKTOP is set";
+	}
+	return NULL;
+}
+
+/**
+ * @brief Wolffiles TV - pick the mouse mode from in_wtvMouseMode and log why
+ */
+static void IN_WtvMouseDecide(void)
+{
+	const char *remote = IN_WtvRemoteSession();
+
+	switch (in_wtvMouseMode->integer)
+	{
+	case 0:
+		wtvMouse.autoAbsolute = qfalse;
+		Com_Printf("WolfTV mouse: in_wtvMouseMode 0 -> upstream relative mouse\n");
+		break;
+	case 1:
+		Com_Printf("WolfTV mouse: in_wtvMouseMode 1 -> absolute mouse in menus/UI (in-game mouselook stays relative)\n");
+		break;
+	default:
+		if (remote)
+		{
+			wtvMouse.autoAbsolute = qtrue;
+			wtvMouse.autoReason   = remote;
+		}
+
+		if (wtvMouse.autoAbsolute)
+		{
+			Com_Printf("WolfTV mouse: in_wtvMouseMode 2 (auto) -> absolute mouse in menus/UI: %s\n", wtvMouse.autoReason);
+		}
+		else
+		{
+			Com_Printf("WolfTV mouse: in_wtvMouseMode 2 (auto) -> relative (upstream); no remote session detected, "
+			           "switches to absolute if relative mode delivers no motion for 2 s while the pointer moves\n");
+		}
+		break;
+	}
+}
+
+/**
+ * @brief Wolffiles TV - turn an absolute window position into UI deltas
+ *
+ * On (re)entry the UI cursor is first clamped to 0,0 and then moved to the
+ * pointer, so the drawn UI cursor sits under the real one. CL_MouseEventScale()
+ * scales both axes by the widescreen ratio but the UI only widens x, so y is
+ * pre-divided by that ratio here.
+ */
+static void IN_WtvAbsoluteMotion(int x, int y)
+{
+	float ratio = 1.f, fy;
+	int   dx, dy;
+
+	if (cls.glconfig.windowAspect > RATIO43)
+	{
+		ratio = cls.glconfig.windowAspect * RPRATIO43;
+	}
+
+	if (!wtvMouse.haveLast)
+	{
+		Com_QueueEvent(lasttime, SE_MOUSE, -WTV_MOUSE_HOME, -WTV_MOUSE_HOME, 0, NULL);
+		wtvMouse.lastX      = 0;
+		wtvMouse.lastY      = 0;
+		wtvMouse.yRemainder = 0.f;
+		wtvMouse.haveLast   = qtrue;
+	}
+
+	dx                  = x - wtvMouse.lastX;
+	fy                  = (float)(y - wtvMouse.lastY) / ratio + wtvMouse.yRemainder;
+	dy                  = (int)fy;
+	wtvMouse.yRemainder = fy - (float)dy;
+	wtvMouse.lastX      = x;
+	wtvMouse.lastY      = y;
+
+	if (dx || dy)
+	{
+		Com_QueueEvent(lasttime, SE_MOUSE, dx, dy, 0, NULL);
+	}
+}
+
+/**
+ * @brief Wolffiles TV - runtime auto switch and in_wtvMouseDebug, once per frame
+ */
+static void IN_WtvMouseFrame(void)
+{
+	int    now = Sys_Milliseconds();
+	Uint32 flags;
+
+	if (!in_wtvMouseMode || !mainScreen)
+	{
+		return;
+	}
+
+	if (in_wtvMouseMode->modified)
+	{
+		in_wtvMouseMode->modified = qfalse;
+		wtvMouse.autoAbsolute     = qfalse;
+		wtvMouse.autoReason       = NULL;
+		IN_WtvMouseDecide();
+	}
+
+	flags = SDL_GetWindowFlags(mainScreen);
+
+	// auto: relative mode gives no motion in a cursor context although the pointer moves
+	if (in_wtvMouseMode->integer == 2 && !wtvMouse.autoAbsolute && mouseActive && !wtvMouse.absActive &&
+	    IN_WtvCursorContext() && (flags & SDL_WINDOW_INPUT_FOCUS) && SDL_GetRelativeMouseMode())
+	{
+		int gx, gy;
+
+		SDL_GetGlobalMouseState(&gx, &gy);
+		if (gx != wtvMouse.lastGlobalX || gy != wtvMouse.lastGlobalY)
+		{
+			wtvMouse.absMoves++;
+			wtvMouse.lastGlobalX = gx;
+			wtvMouse.lastGlobalY = gy;
+		}
+
+		if (now - wtvMouse.windowStart >= WTV_AUTO_WINDOW_MS)
+		{
+			if (wtvMouse.relMoves == 0 && wtvMouse.absMoves >= WTV_AUTO_MIN_MOVES)
+			{
+				wtvMouse.autoAbsolute = qtrue;
+				wtvMouse.autoReason   = "relative mode delivered no motion for 2 s while the pointer moved";
+				Com_Printf("WolfTV mouse: in_wtvMouseMode 2 (auto) -> switching to absolute mouse in menus/UI: %s\n",
+				           wtvMouse.autoReason);
+			}
+			wtvMouse.windowStart = now;
+			wtvMouse.relMoves    = 0;
+			wtvMouse.absMoves    = 0;
+		}
+	}
+	else
+	{
+		wtvMouse.windowStart = now;
+		wtvMouse.relMoves    = 0;
+		wtvMouse.absMoves    = 0;
+	}
+
+	if (in_wtvMouseDebug && in_wtvMouseDebug->integer && now - wtvMouse.dbgStart >= 1000)
+	{
+		Com_Printf("wtvmouse: motion events %d, xrel sum %d, yrel sum %d, last abs %d,%d | mode %s (in_wtvMouseMode %d%s) | "
+		           "SDL relative %d, grab %d | focus input %d mouse %d | catcher 0x%x\n",
+		           wtvMouse.dbgEvents, wtvMouse.dbgSumXrel, wtvMouse.dbgSumYrel, wtvMouse.dbgLastX, wtvMouse.dbgLastY,
+		           !mouseActive ? "inactive" : (wtvMouse.absActive ? "absolute" : "relative"),
+		           in_wtvMouseMode->integer, wtvMouse.autoAbsolute ? ", auto->absolute" : "",
+		           (int)SDL_GetRelativeMouseMode(), (int)SDL_GetWindowGrab(mainScreen),
+		           (flags & SDL_WINDOW_INPUT_FOCUS) ? 1 : 0, (flags & SDL_WINDOW_MOUSE_FOCUS) ? 1 : 0,
+		           Key_GetCatcher());
+		wtvMouse.dbgStart   = now;
+		wtvMouse.dbgEvents  = 0;
+		wtvMouse.dbgSumXrel = 0;
+		wtvMouse.dbgSumYrel = 0;
+	}
+}
+#endif
+
 /**
  * @brief IN_ActivateMouse
  */
@@ -680,6 +927,31 @@ static void IN_ActivateMouse(void)
 	{
 		return;
 	}
+
+#ifndef __ANDROID__
+	if (IN_WtvAbsoluteWanted())
+	{
+		// Wolffiles TV - absolute mode: no relative mode, no grab; the system
+		// cursor is hidden only while it is over the window
+		if (!mouseActive || !wtvMouse.absActive)
+		{
+			IN_GrabMouse(qfalse, qfalse);
+			SDL_ShowCursor(SDL_DISABLE);
+			IN_GobbleMotionEvents();
+			wtvMouse.absActive = qtrue;
+			wtvMouse.haveLast  = qfalse;
+		}
+		mouseActive = qtrue;
+		return;
+	}
+
+	if (wtvMouse.absActive)
+	{
+		// leaving absolute mode: redo the upstream relative setup below
+		wtvMouse.absActive = qfalse;
+		mouseActive        = qfalse;
+	}
+#endif
 
 	if (!mouseActive)
 	{
@@ -750,6 +1022,16 @@ static void IN_DeactivateMouse(void)
 		IN_GobbleMotionEvents();
 		IN_GrabMouse(qfalse, qfalse);
 
+#ifndef __ANDROID__
+		if (wtvMouse.absActive)
+		{
+			// Wolffiles TV - absolute mode: show the system cursor again, never warp
+			SDL_ShowCursor(SDL_ENABLE);
+			wtvMouse.absActive = qfalse;
+			wtvMouse.haveLast  = qfalse;
+		}
+		else
+#endif
 		// Don't warp the mouse unless the cursor is within the window
 		if (SDL_GetWindowFlags(mainScreen) & SDL_WINDOW_MOUSE_FOCUS)
 		{
@@ -1628,6 +1910,23 @@ static void IN_ProcessEvents(void)
 			break;
 #endif
 		case SDL_MOUSEMOTION:
+#ifndef __ANDROID__
+			// Wolffiles TV - in_wtvMouseDebug stats and auto detection input
+			wtvMouse.dbgEvents++;
+			wtvMouse.dbgSumXrel += e.motion.xrel;
+			wtvMouse.dbgSumYrel += e.motion.yrel;
+			wtvMouse.dbgLastX    = e.motion.x;
+			wtvMouse.dbgLastY    = e.motion.y;
+			if (e.motion.xrel || e.motion.yrel)
+			{
+				wtvMouse.relMoves++;
+			}
+			if (mouseActive && wtvMouse.absActive)
+			{
+				IN_WtvAbsoluteMotion(e.motion.x, e.motion.y);
+				break;
+			}
+#endif
 			if (mouseActive)
 			{
 				if (!e.motion.xrel && !e.motion.yrel)
@@ -1900,6 +2199,10 @@ void IN_Frame(void)
 
 	IN_ProcessEvents();
 
+#ifndef __ANDROID__
+	IN_WtvMouseFrame(); // Wolffiles TV
+#endif
+
 	// Store the timestamp for the next frame's input events
 	lasttime = start;
 }
@@ -1963,6 +2266,19 @@ void IN_Init(void)
 	}
 
 	in_nograb = Cvar_Get("in_nograb", "0", CVAR_ARCHIVE);
+
+#ifndef __ANDROID__
+	// Wolffiles TV - remote desktop mouse fallback (see docs/PATCHES-WTV.md)
+	in_wtvMouseMode = Cvar_GetAndDescribe("in_wtvMouseMode", "2", CVAR_ARCHIVE,
+	                                      "Mouse in menus/UI: 0 = upstream relative, 1 = absolute (remote desktops), 2 = auto.");
+	in_wtvMouseDebug = Cvar_GetAndDescribe("in_wtvMouseDebug", "0", CVAR_TEMP,
+	                                       "Log mouse input statistics once per second.");
+	in_wtvMouseMode->modified = qfalse;
+	wtvMouse.haveLast         = qfalse;
+	wtvMouse.windowStart      = Sys_Milliseconds();
+	wtvMouse.dbgStart         = wtvMouse.windowStart;
+	IN_WtvMouseDecide();
+#endif
 
 	in_joystick          = Cvar_Get("in_joystick", "0", CVAR_ARCHIVE_ND | CVAR_LATCH);
 	in_joystickThreshold = Cvar_Get("in_joystickThreshold", "0.25", CVAR_ARCHIVE_ND);
