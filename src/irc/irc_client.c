@@ -1524,7 +1524,7 @@ static int IRCH_Connected()
 	if (IRC_ThreadStatus != IRC_THREAD_SETNICK)
 	{
 		IRC_Display(IRC_MakeEvent(QUIT, 1), "", "IRC client bug\n");
-		IRC_Send("QUIT :ET: Legacy IRC bug!");
+		IRC_Send("QUIT :WolfTV IRC bug!");
 		return IRC_CMD_RETRY;
 	}
 	IRC_ThreadStatus = IRC_THREAD_CONNECTED;
@@ -1543,7 +1543,7 @@ static int IRCH_Joined()
 	if (IRC_ThreadStatus < IRC_THREAD_CONNECTED)
 	{
 		IRC_Display(IRC_MakeEvent(QUIT, 1), "", "IRC client bug\n");
-		IRC_Send("QUIT :ET: Legacy IRC bug!");
+		IRC_Send("QUIT :WolfTV IRC bug!");
 		return IRC_CMD_RETRY;
 	}
 
@@ -1654,7 +1654,7 @@ static int IRC_HandleMessage(qboolean is_channel, const char *string)
 
 	if (IRC_CheckEventRate(IRC_RL_MESSAGE))
 	{
-		return IRC_Send("PRIVMSG %s :Sorry, the ET: Legacy IRC client does not support private messages", IRC_String(pfx_nickOrServer));
+		return IRC_Send("PRIVMSG %s :Sorry, the WolfTV IRC client does not support private messages", IRC_String(pfx_nickOrServer));
 	}
 	return IRC_CMD_SUCCESS;
 }
@@ -1762,7 +1762,7 @@ static int CTCP_Action(qboolean is_channel, const char *argument)
 
 	if (IRC_CheckEventRate(IRC_RL_MESSAGE))
 	{
-		return IRC_Send("PRIVMSG %s :Sorry, the ET: Legacy IRC client does not support private messages", IRC_String(pfx_nickOrServer));
+		return IRC_Send("PRIVMSG %s :Sorry, the WolfTV IRC client does not support private messages", IRC_String(pfx_nickOrServer));
 	}
 	return IRC_CMD_SUCCESS;
 }

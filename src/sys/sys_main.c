@@ -311,7 +311,7 @@ qboolean Sys_WritePIDFile(void)
 
 		if(Sys_PIDIsRunning(pid))
 		{
-		    Com_Printf("WARNING: another instance of ET:L is using this path!\n");
+		    Com_Printf("WARNING: another instance of WolfTV is using this path!\n");
 		    return qfalse;
 		}
 		*/

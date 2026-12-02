@@ -686,7 +686,7 @@ qboolean FS_CreatePath(const char *OSPath)
 				if (Sys_GetWindowsVer() >= 10.0)
 				{
 					// Thats propably due too ET: Legacy not being signed with Microsoft.
-					Com_Error(ERR_FATAL, "FS_CreatePath: failed to create path \"%s\"\nRun a game with different fs_homepath or (recommended way) allow\nET: Legacy to access controlled folders in Windows Security",
+					Com_Error(ERR_FATAL, "FS_CreatePath: failed to create path \"%s\"\nRun a game with different fs_homepath or (recommended way) allow\nWolfTV to access controlled folders in Windows Security",
 					          path);
 				}
 				else
