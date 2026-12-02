@@ -10,7 +10,7 @@ user-visible only: the internal identifiers keep their historical `wtv`
 naming (`cl_wtv*` cvars, `CL_WtvControl_*` functions, `cl_wtvcontrol.c`,
 and every wire-protocol field name are unchanged). The only wire change
 is the hello `version` value, which carries the product version string
-`WolfTV <WOLFTV_VERSION>` (currently `WolfTV 1.2.0`, taken from
+`WolfTV <WOLFTV_VERSION>` (currently `WolfTV 1.2.1`, taken from
 `cmake/ETLVersion.cmake`); the protocol `proto` number stays `1`. Towards
 game servers the client identifies itself as `WolfTV <ver> <cpu> <date>`
 (see "Client identity (`cl_wtvIdentity`)").
@@ -23,6 +23,7 @@ game servers the client identifies itself as `WolfTV <ver> <cpu> <date>`
 | 1.1.0 | New platforms: Linux x86_64, i386, aarch64 releases (+ debug-info tarballs, `wolftv-setup.sh`); hello version derived from `WOLFTV_VERSION` |
 | 1.1.1 | Packages bundle the unmodified ET:Legacy 2.83.2 mod pk3 (self-contained apart from game data); remote desktop mouse fix (`in_wtvMouseMode`, `in_wtvMouseDebug`) |
 | 1.2.0 | Engine rebased on the ET:Legacy **v2.86.2** release (merge, see "Upstream base and upgrade procedure"); bundles the 2.86.2 mod pk3; ET_VERSION now `ET Legacy 2.86-dirty ...` (fallback), client identity `WolfTV <ver> <cpu> <date>` (`cl_wtvIdentity`); remaining user-facing ET:Legacy dialog/error texts rebranded; `com_motd` defaults to 0, default player name `WolfTV`; pure client without built-in server (`WOLFTV_CLIENT_ONLY`); WolfTV branding: menus, connect/loading overlay (`cl_wtvBranding`), splash, window/exe icon |
+| 1.2.1 | WolfTV credits and changelog pages in the legacy menus (`credits_wolftv`, `wolftv_changelog_*`, generated from `wolftv/changelog/`); continuous demo segments no longer set `cl_demorecording`/`cl_demofilename` (no "RECORDING demo ..." line from the mod on the stream) |
 
 Release notes per version live in `wolftv/release-notes/<version>.md`; the
 release job publishes that file (a generic text if it is missing).
@@ -67,7 +68,7 @@ at a time; a new incoming connection replaces the previous one.
 On agent connect, immediately:
 
 ```json
-{"ev":"hello","proto":1,"version":"WolfTV 1.2.0","caps":["exec","status","query","action","demo"]}
+{"ev":"hello","proto":1,"version":"WolfTV 1.2.1","caps":["exec","status","query","action","demo"]}
 ```
 
 Every 5 seconds and on any state transition:
@@ -279,6 +280,12 @@ driven from `CL_WtvControl_Frame` → `WTV_DemoFrame`:
 3. On map change or disconnect the current segment is stopped cleanly;
    recording resumes on the next map with a fresh server-time base.
 
+The segments run in the background: after `CL_Record` the client clears
+`cl_demorecording` and `cl_demofilename` again (1.2.1), so mods do not draw
+their "RECORDING demo <file>: <n>k" line on the stream. A mod or user
+`record` during a segment only gets "Already recording"; a manual `record`
+without `cl_wtvDemo` behaves as upstream.
+
 ### Segment naming
 
 ```
@@ -407,7 +414,7 @@ the legacy mod UI can show "update available".
 
 The client identifies itself to game servers through the `etVersion`
 userinfo key. With `cl_wtvIdentity 1` (default) it is
-`WolfTV <WOLFTV_VERSION> <cpu> <date>` (e.g. `WolfTV 1.2.0 linux-x86_64 Dec  2 2026`,
+`WolfTV <WOLFTV_VERSION> <cpu> <date>` (e.g. `WolfTV 1.2.1 linux-x86_64 Dec  2 2026`,
 `WOLFTV_IDENTITY` in `version.c`, built from `WOLFTV_VERSION`, `CPUSTRING`,
 `__DATE__`). With `cl_wtvIdentity 0` it is the upstream ET_VERSION
 `ET Legacy 2.86-dirty <cpu> <date>`. `--version` prints both
@@ -532,14 +539,29 @@ must match servers). Changes against upstream:
   notice; WolfTV badge, "Powered by" image and `WolfTV <ver>` below the menu
   instead of the ET:Legacy logo and version.
 - `profile_create_initial.menu`: WolfTV logo.
+- `wolftv_credits.menu` (new, `#include`d by `main.menu`): WolfTV credits
+  page `credits_wolftv` (main menu "Credits"), with a button to the
+  ET:Legacy credits (`credits_etlegacy`, which chain to Splash Damage, id
+  Software and Activision - required attribution, unchanged).
+- `wolftv_changelog.menu` (new, `#include`d by `main.menu`): WolfTV
+  changelog pages `wolftv_changelog_0..n` (main menu and Esc menu
+  "Changelog"), newest first, with NEWER/OLDER and a button to the
+  ET:Legacy changelog browser (`changelog_popup`). **Generated** by
+  `misc/wolftv/make-changelog-menu.py` from `wolftv/changelog/<ver>.changelog`
+  (ET:Legacy changelog format and colour codes); CI fails if it is out of
+  date. The pages are menus rather than `changelogs/*.changelog` files
+  because the mod's changelog browser lists files through the file system,
+  which on pure servers sees only the server's pk3s; menus load everywhere.
+  New menus are included from `main.menu` instead of being added to
+  `ui/menus.txt`, which cannot be overridden on pure servers.
 
 Other mods (etjump, nitmod, ...) draw their own menus; there WolfTV shows the
 splash, the icon and the connect/loading overlay. The ET:Legacy credits menu
 keeps the ET:Legacy logo (attribution). On a legacy mod upgrade diff the
 upstream menus against the new mod pk3 and carry the changes over.
 
-CI: the packages must contain the four menus with `WOLFTV_VERSION`
-substituted and `gfx/wolftv/` references; the Linux smoke test fails on menu
+CI: the packages must contain the six menus with `WOLFTV_VERSION`
+substituted and WolfTV content; the Linux smoke test fails on menu
 parse errors and checks that `gfx/wolftv/logo` and `gfx/wolftv/badge` are
 loaded (`imagelist`).
 
@@ -748,7 +770,9 @@ tags (`git tag -a`/`-s`) in this repo and do not fetch upstream `v*` tags.
 ### Release process
 
 1. Bump `set(WOLFTV_VERSION "X.Y.Z")` in `cmake/ETLVersion.cmake`, write
-   `wolftv/release-notes/X.Y.Z.md` and update `README.md` (the WolfTV part
+   `wolftv/release-notes/X.Y.Z.md`, the in-game changelog
+   `wolftv/changelog/X.Y.Z.changelog` (then run
+   `python3 -I misc/wolftv/make-changelog-menu.py`) and update `README.md` (the WolfTV part
    at the top: highlights, settings table, package contents, version and
    ET:Legacy base strings). Every feature change updates the README too.
 2. Commit (`wtv: release X.Y.Z`) and push `wolffiles-tv`; wait for the

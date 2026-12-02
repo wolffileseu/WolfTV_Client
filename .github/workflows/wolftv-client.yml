@@ -65,6 +65,13 @@ jobs:
           echo "etl_short=$major.$minor" >> "$GITHUB_OUTPUT"
           echo "WOLFTV_VERSION=$wtv, ET:Legacy short version=$major.$minor"
 
+      - name: In-game changelog is up to date
+        run: |
+          ver='${{ steps.ver.outputs.wolftv }}'
+          [ -f "wolftv/changelog/$ver.changelog" ] \
+            || { echo "::error::wolftv/changelog/$ver.changelog missing (in-game changelog for WOLFTV_VERSION)"; exit 1; }
+          python3 -I misc/wolftv/make-changelog-menu.py --check
+
       - name: Tag must match WOLFTV_VERSION
         if: startsWith(github.ref, 'refs/tags/')
         run: |
@@ -212,7 +219,7 @@ jobs:
           Get-ChildItem (Join-Path $stage 'legacy/ui') -File | ForEach-Object {
             $m = Get-Content $_.FullName -Raw
             if ($m -match '@WOLFTV_VERSION@') { throw "$($_.Name): WOLFTV_VERSION not substituted" }
-            if ($m -notmatch 'gfx/wolftv/') { throw "$($_.Name): no WolfTV branding" }
+            if ($m -notmatch 'gfx/wolftv/|wolftv_changelog_') { throw "$($_.Name): no WolfTV content" }
           }
           Copy-Item (Join-Path 'modpk3' $env:ETL_MOD_PK3) (Join-Path $stage 'legacy')
           Copy-Item COPYING.txt $stage
@@ -252,7 +259,7 @@ jobs:
           $z = [System.IO.Compression.ZipFile]::OpenRead($zip)
           $entries = $z.Entries | ForEach-Object { $_.FullName } | Sort-Object
           "Zip entries:"; $entries
-          $expected = @('COPYING.txt', "legacy/$env:ETL_MOD_PK3", 'legacy/wolftv_assets.pk3', 'README-WolfTV.txt', 'wolftv.exe', 'legacy/ui/global.menu', 'legacy/ui/ingame_main.menu', 'legacy/ui/main.menu', 'legacy/ui/profile_create_initial.menu') | Sort-Object
+          $expected = @('COPYING.txt', "legacy/$env:ETL_MOD_PK3", 'legacy/wolftv_assets.pk3', 'README-WolfTV.txt', 'wolftv.exe', 'legacy/ui/global.menu', 'legacy/ui/ingame_main.menu', 'legacy/ui/main.menu', 'legacy/ui/profile_create_initial.menu', 'legacy/ui/wolftv_changelog.menu', 'legacy/ui/wolftv_credits.menu') | Sort-Object
           if (($entries -join '|') -ne ($expected -join '|')) { $z.Dispose(); throw "Unexpected zip content" }
           if ($entries -match '\.dll$') { $z.Dispose(); throw "Zip must not contain DLLs" }
 
@@ -468,7 +475,7 @@ jobs:
           cp "$BUILD_DIR"/legacy/ui/*.menu "$stage/legacy/ui/"
           for m in "$stage"/legacy/ui/*.menu; do
             ! grep -q '@WOLFTV_VERSION@' "$m" || { echo "::error::$m: WOLFTV_VERSION not substituted"; exit 1; }
-            grep -q 'gfx/wolftv/' "$m" || { echo "::error::$m: no WolfTV branding"; exit 1; }
+            grep -qE 'gfx/wolftv/|wolftv_changelog_' "$m" || { echo "::error::$m: no WolfTV content"; exit 1; }
           done
           cp "modpk3/$ETL_MOD_PK3" "$stage/legacy/"
           cp COPYING.txt "$stage/"
@@ -505,12 +512,12 @@ jobs:
           chmod 644 "$stage/legacy/wolftv_assets.pk3" "$stage/legacy/$ETL_MOD_PK3" "$stage/COPYING.txt" "$stage/README-WolfTV.txt" "$stage"/legacy/ui/*.menu
           tar --owner=0 --group=0 --numeric-owner -C "$stage" -czf "dist/$name.tar.gz" \
             "$BIN" "legacy/$ETL_MOD_PK3" legacy/wolftv_assets.pk3 COPYING.txt README-WolfTV.txt wolftv-setup.sh \
-            legacy/ui/global.menu legacy/ui/ingame_main.menu legacy/ui/main.menu legacy/ui/profile_create_initial.menu
+            legacy/ui/global.menu legacy/ui/ingame_main.menu legacy/ui/main.menu legacy/ui/profile_create_initial.menu legacy/ui/wolftv_changelog.menu legacy/ui/wolftv_credits.menu
 
           echo "Tarball:"; tar -tvzf "dist/$name.tar.gz"
           entries="$(tar -tzf "dist/$name.tar.gz" | sort | tr '\n' '|')"
           expected="$(printf '%s\n' COPYING.txt README-WolfTV.txt "$BIN" "legacy/$ETL_MOD_PK3" legacy/wolftv_assets.pk3 wolftv-setup.sh \
-            legacy/ui/global.menu legacy/ui/ingame_main.menu legacy/ui/main.menu legacy/ui/profile_create_initial.menu | sort | tr '\n' '|')"
+            legacy/ui/global.menu legacy/ui/ingame_main.menu legacy/ui/main.menu legacy/ui/profile_create_initial.menu legacy/ui/wolftv_changelog.menu legacy/ui/wolftv_credits.menu | sort | tr '\n' '|')"
           [ "$entries" = "$expected" ] || { echo "::error::unexpected tarball content: $entries"; exit 1; }
           tar -tvzf "dist/$name.tar.gz" wolftv-setup.sh | grep -q '^-rwxr-xr-x' || { echo "::error::wolftv-setup.sh must be 755"; exit 1; }
           if tar -tzf "dist/$name.tar.gz" | grep -q '\.so'; then echo "::error::no shared libraries in the tarball"; exit 1; fi

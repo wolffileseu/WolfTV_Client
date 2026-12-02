@@ -1,0 +1,17 @@
+^dWolfTV 1.2.0
+
+^fEngine
+
+* Updated to ET: Legacy 2.86.2, the matching mod is included
+* Servers see the client as ^8WolfTV 1.2.0^9 (^8cl_wtvIdentity 0^9 restores the ET: Legacy identity)
+* Pure client: no built-in server any more
+* No ET: Legacy auto-updater and no message of the day
+* New profiles are named ^8WolfTV^9
+
+^fWolfTV look
+
+* WolfTV splash screen, window and taskbar icon
+* New main menu with WolfTV logo, studio background and Wolffiles.eu box
+* WolfTV Esc menu and first-start dialog
+* WolfTV / Powered by Wolffiles.eu on every connect and loading screen, for every mod (^8cl_wtvBranding^9)
+* No more ET: Legacy "UPGRADE NOW" notices

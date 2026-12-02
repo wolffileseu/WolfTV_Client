@@ -1,0 +1,6 @@
+^dWolfTV 1.1.0
+
+* New platforms: Linux x86_64, i386 and aarch64
+* Debug symbols for crash analysis (^8wolftv.pdb^9, Linux -debug packages)
+* Linux: ^8wolftv-setup.sh^9 checks and installs the system libraries
+* The 32-bit builds run every mod, 64-bit builds the mods that ship 64-bit binaries

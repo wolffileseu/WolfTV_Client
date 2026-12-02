@@ -1,0 +1,138 @@
+// WolfTV credits page. Included by main.menu (needs its menudef.h/menumacros.h).
+// The ET: Legacy, Splash Damage, id Software and Activision credits stay
+// reachable from here ("ET: LEGACY CREDITS") - they are required attribution.
+
+#define WTVCR_X			16
+#define WTVCR_Y			16
+#define WTVCR_WIDTH		608
+#define WTVCR_HEIGHT	448
+#define WTVCR_BW		.33*(WTVCR_WIDTH-24)
+
+menuDef {
+	name		"credits_wolftv"
+	visible		0
+	fullscreen	0
+	rect		WTVCR_X WTVCR_Y WTVCR_WIDTH WTVCR_HEIGHT
+	style		WINDOW_STYLE_FILLED
+
+	onESC {
+		close credits_wolftv ;
+#ifdef FUI
+		open main
+#else
+		open ingame_main
+#endif
+	}
+
+// Window //
+	itemDef {
+		name		"window"
+		rect		0 0 WTVCR_WIDTH WTVCR_HEIGHT
+		style		WINDOW_STYLE_FILLED
+		backcolor	0 0 0 .8
+		border		WINDOW_BORDER_FULL
+		bordercolor	.5 .5 .5 .5
+		visible		1
+		decoration
+	}
+
+// Logo (1024x512) //
+	itemDef {
+		name		"logo"
+		rect		$evalfloat(.5*(WTVCR_WIDTH-256)) 8 256 128
+		style		WINDOW_STYLE_SHADER
+		background	"gfx/wolftv/logo"
+		forecolor	1 1 1 1
+		visible		1
+		decoration
+	}
+
+	itemDef {
+		name		"header"
+		rect		6 142 $evalfloat(WTVCR_WIDTH-12) 16
+		text		"DEVELOPED BY WAHKE & THE WOLFFILES.EU TEAM"
+		textfont	UI_FONT_ARIBLK_16
+		textstyle	ITEM_TEXTSTYLE_SHADOWED
+		textscale	.3
+		textalign	ITEM_ALIGN_CENTER
+		textalignx	$evalfloat(.5*(WTVCR_WIDTH-12))
+		textaligny	14
+		forecolor	1 1 1 1
+		visible		1
+		decoration
+	}
+
+	LABELWHITE( 6, 166, WTVCR_WIDTH-12, 10, "The broadcast client for Wolfenstein: Enemy Territory", .2, ITEM_ALIGN_CENTER, .5*(WTVCR_WIDTH-12), 8 )
+
+// Team //
+	itemDef {
+		name		"headerTeam"
+		rect		6 196 $evalfloat(WTVCR_WIDTH-12) 12
+		text		"^1PROJECT LEAD ^7/ ^1DEVELOPMENT"
+		textfont	UI_FONT_ARIBLK_16
+		textstyle	ITEM_TEXTSTYLE_SHADOWED
+		textscale	.19
+		textalign	ITEM_ALIGN_CENTER
+		textalignx	$evalfloat(.5*(WTVCR_WIDTH-12))
+		textaligny	10
+		forecolor	1 1 1 1
+		visible		1
+		decoration
+	}
+	LABELWHITE( 6, 214, WTVCR_WIDTH-12, 10, "Wahke", .24, ITEM_ALIGN_CENTER, .5*(WTVCR_WIDTH-12), 9 )
+
+	itemDef {
+		name		"headerCommunity"
+		rect		6 240 $evalfloat(WTVCR_WIDTH-12) 12
+		text		"^1TEAM ^7/ ^1COMMUNITY"
+		textfont	UI_FONT_ARIBLK_16
+		textstyle	ITEM_TEXTSTYLE_SHADOWED
+		textscale	.19
+		textalign	ITEM_ALIGN_CENTER
+		textalignx	$evalfloat(.5*(WTVCR_WIDTH-12))
+		textaligny	10
+		forecolor	1 1 1 1
+		visible		1
+		decoration
+	}
+	LABELWHITE( 6, 258, WTVCR_WIDTH-12, 10, "The Wolffiles.eu team and community - https://wolffiles.eu", .2, ITEM_ALIGN_CENTER, .5*(WTVCR_WIDTH-12), 8 )
+
+// Based on //
+	itemDef {
+		name		"headerBasedOn"
+		rect		6 288 $evalfloat(WTVCR_WIDTH-12) 12
+		text		"^1BASED ON"
+		textfont	UI_FONT_ARIBLK_16
+		textstyle	ITEM_TEXTSTYLE_SHADOWED
+		textscale	.19
+		textalign	ITEM_ALIGN_CENTER
+		textalignx	$evalfloat(.5*(WTVCR_WIDTH-12))
+		textaligny	10
+		forecolor	1 1 1 1
+		visible		1
+		decoration
+	}
+	LABELWHITE( 6, 306, WTVCR_WIDTH-12, 10, "ET: Legacy by the ET: Legacy team - https://www.etlegacy.com", .2, ITEM_ALIGN_CENTER, .5*(WTVCR_WIDTH-12), 8 )
+	LABELWHITE( 6, 320, WTVCR_WIDTH-12, 10, "Wolfenstein: Enemy Territory by Splash Damage and id Software", .2, ITEM_ALIGN_CENTER, .5*(WTVCR_WIDTH-12), 8 )
+	LABELWHITE( 6, 334, WTVCR_WIDTH-12, 10, "Licensed under the GNU General Public License v3", .2, ITEM_ALIGN_CENTER, .5*(WTVCR_WIDTH-12), 8 )
+
+// Powered by //
+	itemDef {
+		name		"powered"
+		rect		$evalfloat(.5*(WTVCR_WIDTH-256)) 366 256 32
+		style		WINDOW_STYLE_SHADER
+		background	"gfx/wolftv/powered"
+		forecolor	1 1 1 1
+		visible		1
+		decoration
+	}
+
+// Buttons //
+#ifdef FUI
+	BUTTON( 6, WTVCR_HEIGHT-24, WTVCR_BW, 18, _("MSGID_MENU_BACK"), .3, 14, close credits_wolftv ; open main )
+#else
+	BUTTON( 6, WTVCR_HEIGHT-24, WTVCR_BW, 18, _("MSGID_MENU_BACK"), .3, 14, close credits_wolftv ; open ingame_main )
+#endif
+	BUTTON( 12+WTVCR_BW, WTVCR_HEIGHT-24, WTVCR_BW, 18, "WOLFFILES.EU", .3, 14, clearFocus ; uiScript validate_openURL "https://wolffiles.eu" )
+	BUTTON( 18+2*WTVCR_BW, WTVCR_HEIGHT-24, WTVCR_BW, 18, "ET: LEGACY CREDITS", .3, 14, close credits_wolftv ; open credits_etlegacy )
+}

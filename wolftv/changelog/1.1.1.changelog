@@ -1,0 +1,5 @@
+^dWolfTV 1.1.1
+
+* Self-contained packages: the ET: Legacy 2.83.2 mod is included, a fresh install no longer fails with "VM_Create on ui failed"
+* Remote desktop (RDP, xrdp, VNC): the menu mouse follows the pointer (^8in_wtvMouseMode^9)
+* ^8in_wtvMouseDebug 1^9 logs mouse input once per second

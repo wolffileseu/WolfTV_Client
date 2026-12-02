@@ -1,0 +1,9 @@
+^dWolfTV 1.0.0
+
+* First WolfTV release: the ET: Legacy client rebranded as ^8WolfTV^9 (^8wolftv.exe^9)
+* Agent control channel on 127.0.0.1 (^8cl_wtvPort^9, optional ^8cl_wtvToken^9) for the WolfTV broadcast agent
+* Action events (kills, revives, objectives, dynamite, rounds) and player queries for the director
+* Continuous, gap-free demo recording in segments (^8cl_wtvDemo^9)
+* Fallback director keeps spectating when the agent is silent (^8cl_wtvFallback^9)
+* Custom window title for OBS capture (^8cl_wtvTitle^9)
+* Windows Win32 build

@@ -159,8 +159,8 @@ menuDef {
 	BUTTON( 6, 111, MENU_WIDTH-12, 18, _("MSGID_MENU_MAIN_PROFILE"), .3, 14, close main ; open profile )
 	// LINE(1, 124.5, MENU_WIDTH - 2, 1, .5 .5 .5 .4)
 	BUTTON( 6, 135, MENU_WIDTH-12, 18, _("MSGID_MENU_MAIN_MODS"), .3, 14, close main ; open mods )
-	BUTTON( 6, 159, MENU_WIDTH-12, 18, _("MSGID_MENU_MAIN_CHANGELOG"), .3, 14, setcvar ui_changelog_ingame 0 ; open changelog_popup )
-	BUTTON( 6, 183, MENU_WIDTH-12, 18, _("MSGID_MENU_MAIN_CREDITS"), .3, 14, close main ; open credits_etlegacy )
+	BUTTON( 6, 159, MENU_WIDTH-12, 18, _("MSGID_MENU_MAIN_CHANGELOG"), .3, 14, setcvar ui_changelog_ingame 0 ; open wolftv_changelog_0 )
+	BUTTON( 6, 183, MENU_WIDTH-12, 18, _("MSGID_MENU_MAIN_CREDITS"), .3, 14, close main ; open credits_wolftv )
 	BUTTON( 6, 207, MENU_WIDTH-12, 18, _("MSGID_MENU_MAIN_QUIT"), .3, 14, clearFocus ; open quit )
 
 // WolfTV: the ET:Legacy "old client / UPGRADE NOW" notice is removed
@@ -203,3 +203,7 @@ LABEL( 2, 450, 400, 10, "^yWolfTV @WOLFTV_VERSION@ ^9- Powered by Wolffiles.eu",
 //		decoration
 //	}
 }
+
+// WolfTV credits and changelog pages (ET: Legacy credits/changelog one click further)
+#include "ui/wolftv_credits.menu"
+#include "ui/wolftv_changelog.menu"

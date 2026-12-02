@@ -1842,8 +1842,15 @@ static void WTV_DemoStartSegment(void)
 		Com_DPrintf("wtv demo: CL_Record failed for %s\n", wtv_demoPath);
 		return;
 	}
-	/* CL_Record copies its file-static demoName into cl_demofilename; correct it */
-	Cvar_Set("cl_demofilename", wtv_demoFile);
+	/*
+	 * Continuous recording runs in the background: do not announce it to the
+	 * mod. cgame draws a "RECORDING demo <file>: <n>k" line from
+	 * cl_demorecording/cl_demofilename (2.60b-style mods show it on screen,
+	 * i.e. on the stream). A mod that issues its own "record" meanwhile only
+	 * gets "Already recording". Manual "record" is unaffected.
+	 */
+	Cvar_Set("cl_demorecording", "0");
+	Cvar_Set("cl_demofilename", "");
 
 	wtv_demoRecording = qtrue;
 	Com_DPrintf("wtv demo: start %s (svtime %d)\n", wtv_demoPath, svt);
