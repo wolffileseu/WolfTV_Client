@@ -187,6 +187,10 @@ jobs:
           $features = $lines | Where-Object { $_ -like 'Build features:*' }
           if ($features -match 'autoupdate') { throw "autoupdate must be disabled: $features" }
 
+          # pure client (WOLFTV_CLIENT_ONLY): no built-in server code
+          $exeText = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes('build-wolftv\wolftv.exe'))
+          if ($exeText.Contains('Server Initialization')) { throw "server code found in wolftv.exe (WOLFTV_CLIENT_ONLY must be ON)" }
+
       - name: Get ET:Legacy mod pk3
         uses: actions/download-artifact@v8
         with:
@@ -413,6 +417,10 @@ jobs:
           ident="$(strings -a "$f" | grep -E "^WolfTV $wtv $cpu [A-Z][a-z]{2} [ 0-9][0-9] [0-9]{4}$" || true)"
           [ -n "$ident" ] || { echo "::error::client identity 'WolfTV ${{ needs.meta.outputs.wolftv }} $cpu <date>' not found"; exit 1; }
           echo "Client identity: $ident"
+          # pure client (WOLFTV_CLIENT_ONLY): no built-in server code
+          if strings -a "$f" | grep -q 'Server Initialization'; then
+            echo "::error::server code found in the client binary (WOLFTV_CLIENT_ONLY must be ON)"; exit 1
+          fi
 
       - name: Run --version
         run: |

@@ -58,7 +58,7 @@ run_client() {
 	pkill -f "wolftv.$ARCH" 2>/dev/null
 	wait "$pid" 2>/dev/null
 	{
-		grep -hE 'Initializing legacy ui|VM_Create on ui|Loading vm file|ui\.mp|WolfTV [0-9]|^ET Legacy|GL_RENDERER|GL_VENDOR|OpenGL|"etVersion" is' "$out" "$log" 2>/dev/null | sort -u | head -20
+		grep -hE 'Initializing legacy ui|VM_Create on ui|Loading vm file|ui\.mp|WolfTV [0-9]|^ET Legacy|GL_RENDERER|GL_VENDOR|OpenGL|"etVersion" is|Unknown command' "$out" "$log" 2>/dev/null | sort -u | head -20
 	} | sed 's/^/    /'
 	if grep -qs 'Initializing legacy ui' "$out" "$log"; then
 		echo "RESULT: ui-loaded"
@@ -83,13 +83,16 @@ prepare() {
 echo "===== $ARCH: package with bundled mod pk3"
 prepare "$WORK/with"
 ls -l "$WORK/with/legacy"
-res="$(run_client "$WORK/with" "$WORK/home-with")"
+res="$(run_client "$WORK/with" "$WORK/home-with" +devmap oasis)"
 printf '%s\n' "$res"
 case "$res" in *"RESULT: ui-loaded"*) echo "PASS: legacy UI module loaded" ;; *) echo "FAIL: UI module did not load"; fail=1 ;; esac
 
 # client identity: etVersion is "WolfTV <ver> ..." by default and the upstream
 # "ET Legacy <ver> ..." with +set cl_wtvIdentity 0
 case "$res" in *'"etVersion" is: "WolfTV '[0-9]*) echo "PASS: default identity is WolfTV" ;; *) echo "FAIL: default etVersion is not the WolfTV identity"; fail=1 ;; esac
+
+# pure client: the listen-server commands do not exist
+case "$res" in *'Unknown command "devmap'*) echo "PASS: no built-in server (devmap unknown)" ;; *) echo "FAIL: devmap exists - built-in server present"; fail=1 ;; esac
 
 echo "===== $ARCH: +set cl_wtvIdentity 0"
 res="$(run_client "$WORK/with" "$WORK/home-upstream" +set cl_wtvIdentity 0)"
