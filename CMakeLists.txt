@@ -48,6 +48,8 @@ set(MODURL "www.etlegacy.com" CACHE STRING "Default mod URL")
 
 option(BUILD_SERVER				"Build the dedicated server executable"							OFF)
 option(BUILD_CLIENT				"Build the client executable"									ON)
+# wtv: pure client - no built-in listen server (src/server, botlib) in the client executable
+option(WOLFTV_CLIENT_ONLY			"WolfTV: build the client without the built-in server"			ON)
 option(BUILD_MOD				"Build the mod libraries"										OFF)
 
 option(BUNDLED_LIBS				"Use all available bundled libraries instead of system libs"	ON)

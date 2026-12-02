@@ -72,6 +72,19 @@ if(WIN32)
 	LIST(APPEND CLIENT_SRC "src/sys/sys_win32_dpi.c")
 endif()
 
+# wtv: pure client - drop the built-in server; stubs replace the few server
+# entry points the engine calls (src/client/cl_wtvnoserver.c). The botlib
+# stays: its precompiler parses the ui/cgame menu and HUD scripts.
+if(WOLFTV_CLIENT_ONLY)
+	FILE(GLOB WTV_NOSERVER_REMOVE
+		"src/server/*.c"
+		"src/server/*.h"
+	)
+	LIST(REMOVE_ITEM CLIENT_SRC ${WTV_NOSERVER_REMOVE})
+else()
+	LIST(REMOVE_ITEM CLIENT_SRC "${CMAKE_CURRENT_SOURCE_DIR}/src/client/cl_wtvnoserver.c")
+endif()
+
 # These files are shared with the CGAME from the UI library
 FILE(GLOB UI_SHARED
 	"src/ui/ui_shared.c"
