@@ -1788,6 +1788,16 @@ static int CTCP_Ping(qboolean is_channel, const char *argument)
 	return IRC_Send("NOTICE %s :\001PING\001", IRC_String(pfx_nickOrServer));
 }
 
+
+/**
+ * @brief wtv: client identity for CTCP VERSION / QUIT. Runs on the IRC thread,
+ * so pick one of the two constant strings instead of reading etVersion.
+ */
+static const char *IRC_ClientIdentity(void)
+{
+	return Cvar_VariableIntegerValue("cl_wtvIdentity") ? WOLFTV_IDENTITY : ET_VERSION;
+}
+
 /**
  * @brief VERSION requests, let's advertise AA a lil'.
  * @param[in] is_channel
@@ -1801,7 +1811,7 @@ static int CTCP_Version(qboolean is_channel, const char *argument)
 		return IRC_CMD_SUCCESS;
 	}
 
-	return IRC_Send("NOTICE %s :\001VERSION %s\001", IRC_String(pfx_nickOrServer), Q3_VERSION);
+	return IRC_Send("NOTICE %s :\001VERSION %s\001", IRC_String(pfx_nickOrServer), IRC_ClientIdentity()); // wtv: client identity
 }
 
 /*--------------------------------------------------------------------------*/
@@ -2285,7 +2295,7 @@ static void IRC_MainLoop()
 			{
 				IRC_ThreadStatus = IRC_THREAD_QUITTING;
 				IRC_Display(IRC_MakeEvent(QUIT, 1), "", "quit from menu\n");
-				err_code = IRC_Send("QUIT : %s", Q3_VERSION);
+				err_code = IRC_Send("QUIT : %s", IRC_ClientIdentity()); // wtv: client identity
 			}
 			else
 			{

@@ -35,6 +35,8 @@
 
 // CVARS {{{1
 
+cvar_t *cl_wtvIdentity; // wtv: client identity, see CL_WtvIdentity_Apply (cl_main.c)
+
 #ifdef USE_RENDERER_DLOPEN
 cvar_t *cl_renderer;
 #endif
@@ -262,7 +264,11 @@ void CL_InitCvars()
 	Cvar_Get("name", "WolfTV", CVAR_USERINFO | CVAR_ARCHIVE_ND);
 	Cvar_Get("rate", "25000", CVAR_USERINFO | CVAR_ARCHIVE);
 	Cvar_Get("snaps", "20", CVAR_USERINFO | CVAR_ARCHIVE);
-	Cvar_Get("etVersion", ET_VERSION, CVAR_USERINFO | CVAR_ROM);
+	// wtv: 1 = identify as "WolfTV <ver> <cpu> <date>" (and talk to servers as
+	// a 2.60b client), 0 = upstream "ET Legacy <ver> <cpu> <date>"; not archived,
+	// settable at runtime, latched per connection (CL_WtvIdentity_Apply)
+	cl_wtvIdentity = Cvar_Get("cl_wtvIdentity", "1", 0);
+	Cvar_Get("etVersion", cl_wtvIdentity->integer ? WOLFTV_IDENTITY : ET_VERSION, CVAR_USERINFO | CVAR_ROM);
 
 	Cvar_Get("password", "", CVAR_USERINFO);
 	Cvar_Get("cg_predictItems", "1", CVAR_ARCHIVE);

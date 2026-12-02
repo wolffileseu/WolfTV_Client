@@ -3384,7 +3384,8 @@ static void Com_VersionInfo_f(void)
 #ifdef DEDICATED
 	Com_Printf("%s %s dedicated server (%s)\n", Q3_VERSION, CPUSTRING, __DATE__);
 #else
-	Com_Printf("Client: %s\n", ET_VERSION);
+	Com_Printf("Client: %s\n", Cvar_VariableString("etVersion"));
+	Com_Printf("Client (cl_wtvIdentity 0): %s\n", ET_VERSION);
 	Com_Printf("Masked as: " FAKE_VERSION "\n");
 #endif
 	Com_Printf("Built: %s\n", PRODUCT_BUILD_TIME);

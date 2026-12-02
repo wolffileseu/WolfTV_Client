@@ -291,6 +291,7 @@ typedef struct
 	//float aviVideoFrameRemainder;
 	//float aviSoundFrameRemainder;
 	userAgent_t agent;                          ///< holds server engine information
+	qboolean wtvVanilla;                        ///< wtv: identity latched at connect - talk to the server as a 2.60b client
 
 	/// big stuff at end of structure so most offsets are 15 bits or less
 	netchan_t netchan;
@@ -515,6 +516,11 @@ void CL_WtvControl_OnSnapshot(void);
 
 /* Wolffiles TV - cl_wtvdirector */
 void CL_WtvDirector_Frame(void);
+
+/* Wolffiles TV - client identity (cl_main.c) */
+extern cvar_t *cl_wtvIdentity;
+void CL_WtvIdentity_Apply(qboolean connecting);
+void CL_WtvIdentity_Frame(void);
 
 // cl_avi
 

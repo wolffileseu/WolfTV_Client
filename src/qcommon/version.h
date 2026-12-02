@@ -60,7 +60,8 @@ extern const char wolftv_build_banner[];
 #define ETLEGACY_VERSION_ID             ((char *)etlegacy_version_id)
 #define WOLFTV_VERSION                  ((char *)wolftv_version)
 #define WOLFTV_BANNER                   ((char *)wolftv_banner) ///< "WolfTV x.y.z (based on ET:Legacy, GPLv3)"
-#define WOLFTV_BUILD_BANNER             ((char *)wolftv_build_banner) ///< display only: "WolfTV x.y.z <cpu> <date>"
+#define WOLFTV_BUILD_BANNER             ((char *)wolftv_build_banner) ///< "WolfTV x.y.z <cpu> <date>"
+#define WOLFTV_IDENTITY                 ((char *)wolftv_build_banner) ///< client identity (etVersion) with cl_wtvIdentity 1
 #define ETLEGACY_VERSION_IS_DEVELOPMENT_BUILD (ETLEGACY_VERSION_INT % 10000 > 0 /* the last 4 digits ought to be 0 on release builds */)
 
 #endif

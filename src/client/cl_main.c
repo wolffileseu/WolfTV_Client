@@ -678,6 +678,63 @@ void CL_ForwardCommandToServer(const char *string)
 	}
 }
 
+/*
+ * Wolffiles TV - client identity
+ *
+ * cl_wtvIdentity 1 (default): etVersion is "WolfTV <ver> <cpu> <date>".
+ * ET:Legacy servers recognise their own clients only by an "ET Legacy" prefix
+ * (Com_ParseUA), so they treat WolfTV as a vanilla 2.60b client; WolfTV then
+ * also talks to them as a 2.60b client (clc.wtvVanilla -> agent.compatible 0)
+ * so both ends use the same char-strip/netchan rules.
+ * cl_wtvIdentity 0: upstream etVersion (ET_VERSION) and upstream behaviour.
+ * The value is latched when a connection starts; changes while connected take
+ * effect on the next connect.
+ */
+
+/**
+ * @brief Set etVersion from cl_wtvIdentity; when connecting, latch the mode
+ * @param[in] connecting qtrue from CL_Connect_f (clc was just cleared)
+ */
+void CL_WtvIdentity_Apply(qboolean connecting)
+{
+	qboolean wolftv;
+
+	if (!cl_wtvIdentity)
+	{
+		return;
+	}
+
+	wolftv = cl_wtvIdentity->integer ? qtrue : qfalse;
+	Cvar_Set2("etVersion", wolftv ? WOLFTV_IDENTITY : ET_VERSION, qtrue);
+	cl_wtvIdentity->modified = qfalse;
+
+	if (connecting)
+	{
+		clc.wtvVanilla = wolftv;
+	}
+}
+
+/**
+ * @brief Apply runtime cl_wtvIdentity changes while not connected
+ */
+void CL_WtvIdentity_Frame(void)
+{
+	if (!cl_wtvIdentity || !cl_wtvIdentity->modified)
+	{
+		return;
+	}
+
+	if (cls.state == CA_DISCONNECTED || cls.state == CA_UNINITIALIZED)
+	{
+		CL_WtvIdentity_Apply(qfalse);
+	}
+	else
+	{
+		Com_Printf("cl_wtvIdentity %i takes effect on the next connect\n", cl_wtvIdentity->integer);
+		cl_wtvIdentity->modified = qfalse;
+	}
+}
+
 /**
  * @brief Send motd request to the #MOTD_SERVER_NAME
  */
@@ -899,6 +956,8 @@ static void CL_Connect_f(void)
 
 	CL_Disconnect(qtrue);
 	Con_Close();
+
+	CL_WtvIdentity_Apply(qtrue); // wtv: latch identity for this connection
 
 	Q_strncpyz(cls.servername, server, sizeof(cls.servername));
 
@@ -2556,6 +2615,7 @@ void CL_Frame(int msec)
 	// let the download system run its loop quick if there are open sockets
 	Com_WebDownloadLoop();
 
+	CL_WtvIdentity_Frame(); /* Wolffiles TV - cl_wtvIdentity changes */
 	CL_WtvControl_Frame();  /* Wolffiles TV - service local control channel */
 	CL_WtvDirector_Frame(); /* Wolffiles TV - fallback director */
 
@@ -3589,6 +3649,14 @@ void CL_ServerInfoPacketCheck(const netadr_t *from, msg_t *msg)
 	if (cls.state == CA_CHALLENGING && cls.challengeState == CA_CHALLENGING_INFO)
 	{
 		Com_ParseUA(&clc.agent, Info_ValueForKey(infoString, "version"));
+
+		// wtv: with the WolfTV identity the server sees a 2.60b client (its
+		// Com_ParseUA only accepts "ET Legacy ..."), so talk to it as one:
+		// same char-strip/netchan rules on both ends
+		if (clc.wtvVanilla)
+		{
+			clc.agent.compatible = 0;
+		}
 	}
 
 }

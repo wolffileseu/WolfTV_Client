@@ -1137,7 +1137,8 @@ void Sys_ParseArgs(int argc, char **argv)
 			fprintf(stdout, "%s %s dedicated server (%s)\n", Q3_VERSION, CPUSTRING, __DATE__);
 #else
 			fprintf(stdout, "%s\n", WOLFTV_BANNER);
-			fprintf(stdout, "Client: %s\n", ET_VERSION);
+			fprintf(stdout, "Client: %s\n", WOLFTV_IDENTITY);
+			fprintf(stdout, "Client (cl_wtvIdentity 0): %s\n", ET_VERSION);
 			fprintf(stdout, "Masked as: " FAKE_VERSION "\n");
 #endif
 			fprintf(stdout, "Built: %s\n", PRODUCT_BUILD_TIME);
