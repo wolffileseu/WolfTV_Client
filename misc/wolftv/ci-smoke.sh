@@ -31,15 +31,17 @@ apt-get install -y -qq xvfb xauth zip procps "libc6$sfx" "libgl1$sfx" "libglx-me
 echo "GL libraries for $ARCH:"
 ldconfig -p | grep -E 'lib(GL|EGL|GLX)(_mesa)?\.so\.[0-9]' | sed 's/^/    /'
 
-# run_client <basepath> <homepath> -> prints the result marker
+# run_client <basepath> <homepath> [extra args] -> prints the result marker
+# (+etVersion logs the client identity once the client is up)
 run_client() {
 	local base="$1" home="$2" out="$WORK/out-$RANDOM.txt" pid i log
+	shift 2
 	log="$home/legacy/etconsole.log"
 	(cd "$base" && xvfb-run -a -s "-screen 0 1024x768x24" \
 		env LIBGL_ALWAYS_SOFTWARE=1 SDL_AUDIODRIVER=dummy \
 		"./wolftv.$ARCH" +set fs_basepath "$base" +set fs_homepath "$home" +set logfile 2 \
 		+set s_initsound 0 +set in_mouse 0 +set r_fullscreen 0 +set r_mode -1 \
-		+set r_customwidth 800 +set r_customheight 600) >"$out" 2>&1 &
+		+set r_customwidth 800 +set r_customheight 600 "$@" +etVersion) >"$out" 2>&1 &
 	pid=$!
 	for i in $(seq 1 60); do
 		sleep 1
@@ -56,7 +58,7 @@ run_client() {
 	pkill -f "wolftv.$ARCH" 2>/dev/null
 	wait "$pid" 2>/dev/null
 	{
-		grep -hE 'Initializing legacy ui|VM_Create on ui|Loading vm file|ui\.mp|WolfTV [0-9]|^ET Legacy|GL_RENDERER|GL_VENDOR|OpenGL' "$out" "$log" 2>/dev/null | sort -u | head -20
+		grep -hE 'Initializing legacy ui|VM_Create on ui|Loading vm file|ui\.mp|WolfTV [0-9]|^ET Legacy|GL_RENDERER|GL_VENDOR|OpenGL|"etVersion" is' "$out" "$log" 2>/dev/null | sort -u | head -20
 	} | sed 's/^/    /'
 	if grep -qs 'Initializing legacy ui' "$out" "$log"; then
 		echo "RESULT: ui-loaded"
@@ -84,6 +86,15 @@ ls -l "$WORK/with/legacy"
 res="$(run_client "$WORK/with" "$WORK/home-with")"
 printf '%s\n' "$res"
 case "$res" in *"RESULT: ui-loaded"*) echo "PASS: legacy UI module loaded" ;; *) echo "FAIL: UI module did not load"; fail=1 ;; esac
+
+# client identity: etVersion is "WolfTV <ver> ..." by default and the upstream
+# "ET Legacy <ver> ..." with +set cl_wtvIdentity 0
+case "$res" in *'"etVersion" is: "WolfTV '[0-9]*) echo "PASS: default identity is WolfTV" ;; *) echo "FAIL: default etVersion is not the WolfTV identity"; fail=1 ;; esac
+
+echo "===== $ARCH: +set cl_wtvIdentity 0"
+res="$(run_client "$WORK/with" "$WORK/home-upstream" +set cl_wtvIdentity 0)"
+printf '%s\n' "$res"
+case "$res" in *'"etVersion" is: "ET Legacy '[0-9]*) echo "PASS: cl_wtvIdentity 0 gives the upstream identity" ;; *) echo "FAIL: cl_wtvIdentity 0 etVersion is not the upstream form"; fail=1 ;; esac
 
 echo "===== $ARCH: control without the mod pk3"
 prepare "$WORK/without"

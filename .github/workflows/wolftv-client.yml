@@ -170,11 +170,18 @@ jobs:
           $banner = "WolfTV ${{ steps.ver.outputs.wolftv }} (based on ET:Legacy, GPLv3)"
           if ($lines[0] -ne $banner) { throw "Banner mismatch: '$($lines[0])' != '$banner'" }
 
-          # ET_VERSION must stay exactly as in the local build
+          # client identity (etVersion, cl_wtvIdentity 1) must be exactly
+          # "WolfTV <ver> win-x86 <date>"; the cl_wtvIdentity 0 fallback must be
+          # exactly the upstream form "ET Legacy <major.minor>-dirty win-x86 <date>"
+          $wtv = [regex]::Escape('${{ steps.ver.outputs.wolftv }}')
           $short = [regex]::Escape('${{ steps.ver.outputs.etl_short }}')
-          $client = $lines | Where-Object { $_ -like 'Client:*' }
-          if ($client -notmatch "^Client: ET Legacy $short-dirty win-x86 [A-Z][a-z]{2} [ \d]\d \d{4}$") {
-            throw "ET_VERSION changed: '$client'"
+          $client = $lines | Where-Object { $_ -like 'Client: *' }
+          if ($client -notmatch "^Client: WolfTV $wtv win-x86 [A-Z][a-z]{2} [ \d]\d \d{4}$") {
+            throw "Client identity changed: '$client'"
+          }
+          $upstream = $lines | Where-Object { $_ -like 'Client (cl_wtvIdentity 0):*' }
+          if ($upstream -notmatch "^Client \(cl_wtvIdentity 0\): ET Legacy $short-dirty win-x86 [A-Z][a-z]{2} [ \d]\d \d{4}$") {
+            throw "ET_VERSION (cl_wtvIdentity 0) changed: '$upstream'"
           }
 
           $features = $lines | Where-Object { $_ -like 'Build features:*' }
@@ -402,6 +409,10 @@ jobs:
           etv="$(strings -a "$f" | grep -E "^ET Legacy $short-dirty $cpu [A-Z][a-z]{2} [ 0-9][0-9] [0-9]{4}$" || true)"
           [ -n "$etv" ] || { echo "::error::ET_VERSION 'ET Legacy ${{ needs.meta.outputs.etl_short }}-dirty $cpu <date>' not found"; strings -a "$f" | grep '^ET Legacy' || true; exit 1; }
           echo "ET_VERSION: $etv"
+          wtv="$(printf '%s' '${{ needs.meta.outputs.wolftv }}' | sed 's/\./\\./g')"
+          ident="$(strings -a "$f" | grep -E "^WolfTV $wtv $cpu [A-Z][a-z]{2} [ 0-9][0-9] [0-9]{4}$" || true)"
+          [ -n "$ident" ] || { echo "::error::client identity 'WolfTV ${{ needs.meta.outputs.wolftv }} $cpu <date>' not found"; exit 1; }
+          echo "Client identity: $ident"
 
       - name: Run --version
         run: |
@@ -415,8 +426,10 @@ jobs:
           else
             docker run --rm -v "$GITHUB_WORKSPACE:/code" -w /code -e BIN "$IMAGE" \
               bash -ec '"dist/stage/$BIN" --version' | tee version.txt
-            grep -q '^Client: ET Legacy ${{ needs.meta.outputs.etl_short }}-dirty ${{ matrix.cpu }} ' version.txt \
-              || { echo "::error::--version Client line mismatch"; exit 1; }
+            grep -Eq '^Client: WolfTV ${{ needs.meta.outputs.wolftv }} ${{ matrix.cpu }} [A-Z][a-z]{2} [ 0-9][0-9] [0-9]{4}$' version.txt \
+              || { echo "::error::--version Client line mismatch (expected WolfTV identity)"; exit 1; }
+            grep -Eq '^Client \(cl_wtvIdentity 0\): ET Legacy ${{ needs.meta.outputs.etl_short }}-dirty ${{ matrix.cpu }} [A-Z][a-z]{2} [ 0-9][0-9] [0-9]{4}$' version.txt \
+              || { echo "::error::--version cl_wtvIdentity 0 line mismatch (expected upstream ET_VERSION)"; exit 1; }
           fi
 
       - name: Get ET:Legacy mod pk3
