@@ -257,7 +257,9 @@ void CL_InitCvars()
 	Cvar_Get("cg_zoomStepSniper", "2", CVAR_ARCHIVE);
 
 	// userinfo
-	Cvar_Get("name", DEFAULT_NAME, CVAR_USERINFO | CVAR_ARCHIVE_ND);
+	// wtv: WolfTV default player name (upstream: DEFAULT_NAME "ETLegacyPlayer");
+	// DEFAULT_NAME itself stays unchanged in the shared header
+	Cvar_Get("name", "WolfTV", CVAR_USERINFO | CVAR_ARCHIVE_ND);
 	Cvar_Get("rate", "25000", CVAR_USERINFO | CVAR_ARCHIVE);
 	Cvar_Get("snaps", "20", CVAR_USERINFO | CVAR_ARCHIVE);
 	Cvar_Get("etVersion", ET_VERSION, CVAR_USERINFO | CVAR_ROM);

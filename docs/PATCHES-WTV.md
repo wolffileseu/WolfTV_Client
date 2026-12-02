@@ -20,7 +20,7 @@ is the hello `version` value, which carries the product version string
 | 1.0.0 | Rebrand, agent protocol, asset pk3, Windows Win32 release |
 | 1.1.0 | New platforms: Linux x86_64, i386, aarch64 releases (+ debug-info tarballs, `wolftv-setup.sh`); hello version derived from `WOLFTV_VERSION` |
 | 1.1.1 | Packages bundle the unmodified ET:Legacy 2.83.2 mod pk3 (self-contained apart from game data); remote desktop mouse fix (`in_wtvMouseMode`, `in_wtvMouseDebug`) |
-| 1.2.0 | Engine rebased on the ET:Legacy **v2.86.2** release (merge, see "Upstream base and upgrade procedure"); bundles the 2.86.2 mod pk3; ET_VERSION now `ET Legacy 2.86-dirty ...`; remaining user-facing ET:Legacy dialog/error texts rebranded |
+| 1.2.0 | Engine rebased on the ET:Legacy **v2.86.2** release (merge, see "Upstream base and upgrade procedure"); bundles the 2.86.2 mod pk3; ET_VERSION now `ET Legacy 2.86-dirty ...`; remaining user-facing ET:Legacy dialog/error texts rebranded; `com_motd` defaults to 0, default player name `WolfTV` |
 
 Release notes per version live in `wolftv/release-notes/<version>.md`; the
 release job publishes that file (a generic text if it is missing).
@@ -392,9 +392,18 @@ Re-checked for v2.86.2: the release adds no new update or notification path.
 `com_updateavailable` is only set by `Com_UpdateInfoPacket`, which returns
 early because the update server address is never resolved without
 `FEATURE_AUTOUPDATE` (it stays `NA_BAD`), so neither the engine console nor
-the legacy mod UI can show "update available". MOTD (`com_motd 1`, upstream
-default) still sends one `getmotd` request to `motd.etlegacy.com` per client
-start and shows the returned text in the legacy main menu.
+the legacy mod UI can show "update available".
+
+## WolfTV defaults: no MOTD, player name
+
+- `com_motd` defaults to `0` (`src/qcommon/common.c`; upstream `1`): the
+  client sends no `getmotd` request to `motd.etlegacy.com` and the legacy main
+  menu shows no upstream message of the day. `+set com_motd 1` restores it.
+- The `name` cvar defaults to `WolfTV` (`src/client/cl_cvars.c`; upstream
+  `DEFAULT_NAME` "ETLegacyPlayer", which stays unchanged in `q_shared.h`).
+  `name` is archived, so existing profiles keep their name.
+
+Both apply to every launch (build-level defaults, not behind `cl_wtvPort`).
 
 ## Upstream base and upgrade procedure
 

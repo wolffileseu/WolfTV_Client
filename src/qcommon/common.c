@@ -3199,7 +3199,9 @@ void Com_Init(char *commandLine)
 
 	com_version = Cvar_Get("version", FAKE_VERSION, CVAR_ROM | CVAR_SERVERINFO);
 
-	com_motd       = Cvar_Get("com_motd", "1", 0);
+	// wtv: no MOTD request to motd.etlegacy.com by default (upstream: "1");
+	// "+set com_motd 1" restores the upstream behaviour
+	com_motd       = Cvar_Get("com_motd", "0", 0);
 	com_motdString = Cvar_Get("com_motdString", "", CVAR_ROM);
 
 	com_updatemessage = Cvar_Get("com_updatemessage", "New version available. Do you want to update now?", 0);
