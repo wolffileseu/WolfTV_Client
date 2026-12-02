@@ -19,6 +19,8 @@ What is different from upstream ET: Legacy:
   and homepath still use the ET: Legacy names. Servers see the client as `WolfTV <ver> <platform> <date>`
   (`cl_wtvIdentity 0` restores the upstream `ET Legacy ...` identity; see `docs/PATCHES-WTV.md`).
 * Pure client: no built-in server (`map`/`devmap` do not exist; `WOLFTV_CLIENT_ONLY`).
+* WolfTV branding (`wolftv/branding/`, "Powered by Wolffiles.eu"): splash, window/exe icon,
+  legacy menus (`legacy/ui/*.menu`) and a connect/loading overlay for every mod (`cl_wtvBranding`).
 * `wtv:` commits add the WolfTV agent integration (query/action/demo features).
 
 > **Agent config:** the WolfTV agent (separate repo) starts the client by executable name via

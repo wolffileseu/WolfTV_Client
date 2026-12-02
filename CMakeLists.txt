@@ -200,6 +200,7 @@ if(BUILD_CLIENT)
 	include(cmake/ETLBuildRenderer.cmake)
 	include(cmake/ETLBuildClient.cmake)
 	include(cmake/WolfTVAssets.cmake)
+	include(cmake/WolfTVBranding.cmake)
 
 	#Since CMake 3.6 you are able to set the Visual Studio startup project
     if(${CMAKE_VERSION} VERSION_GREATER_EQUAL "3.6")

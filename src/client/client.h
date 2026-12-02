@@ -517,6 +517,15 @@ void CL_WtvControl_OnSnapshot(void);
 /* Wolffiles TV - cl_wtvdirector */
 void CL_WtvDirector_Frame(void);
 
+/* Wolffiles TV - branding (cl_wtvbranding.c) */
+extern cvar_t *cl_wtvBranding;
+long CL_WtvBranding_FOpenFileRead(const char *filename, fileHandle_t *file, qboolean uniqueFILE);
+int CL_WtvBranding_ReadFile(const char *qpath, void **buffer);
+void CL_WtvBranding_FreeFile(void *buffer);
+const unsigned char *CL_WtvBranding_SplashPNG(unsigned int *size);
+void CL_WtvBranding_Register(void);
+void CL_WtvBranding_DrawOverlay(void);
+
 /* Wolffiles TV - client identity (cl_main.c) */
 extern cvar_t *cl_wtvIdentity;
 void CL_WtvIdentity_Apply(qboolean connecting);

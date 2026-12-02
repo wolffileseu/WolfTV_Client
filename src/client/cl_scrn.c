@@ -545,6 +545,9 @@ void SCR_DrawScreenField(void)
 		}
 	}
 
+	// wtv: WolfTV badge / "Powered by" while connecting and loading
+	CL_WtvBranding_DrawOverlay();
+
 	// the menu draws next
 	if ((cls.keyCatchers & KEYCATCH_UI) && uivm)
 	{

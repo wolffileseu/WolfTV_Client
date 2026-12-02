@@ -58,7 +58,7 @@ run_client() {
 	pkill -f "wolftv.$ARCH" 2>/dev/null
 	wait "$pid" 2>/dev/null
 	{
-		grep -hE 'Initializing legacy ui|VM_Create on ui|Loading vm file|ui\.mp|WolfTV [0-9]|^ET Legacy|GL_RENDERER|GL_VENDOR|OpenGL|"etVersion" is|Unknown command' "$out" "$log" 2>/dev/null | sort -u | head -20
+		grep -hE 'Initializing legacy ui|VM_Create on ui|Loading vm file|ui\.mp|WolfTV [0-9]|^ET Legacy|GL_RENDERER|GL_VENDOR|OpenGL|"etVersion" is|Unknown command|gfx/wolftv/|ERROR: .*ui/' "$out" "$log" 2>/dev/null | sort -u | head -30
 	} | sed 's/^/    /'
 	if grep -qs 'Initializing legacy ui' "$out" "$log"; then
 		echo "RESULT: ui-loaded"
@@ -83,13 +83,19 @@ prepare() {
 echo "===== $ARCH: package with bundled mod pk3"
 prepare "$WORK/with"
 ls -l "$WORK/with/legacy"
-res="$(run_client "$WORK/with" "$WORK/home-with" +devmap oasis)"
+res="$(run_client "$WORK/with" "$WORK/home-with" +devmap oasis +imagelist)"
 printf '%s\n' "$res"
 case "$res" in *"RESULT: ui-loaded"*) echo "PASS: legacy UI module loaded" ;; *) echo "FAIL: UI module did not load"; fail=1 ;; esac
 
 # client identity: etVersion is "WolfTV <ver> ..." by default and the upstream
 # "ET Legacy <ver> ..." with +set cl_wtvIdentity 0
 case "$res" in *'"etVersion" is: "WolfTV '[0-9]*) echo "PASS: default identity is WolfTV" ;; *) echo "FAIL: default etVersion is not the WolfTV identity"; fail=1 ;; esac
+
+# branding: the WolfTV menus (loose legacy/ui/*.menu) parse cleanly and the
+# images built into the client are loaded (menus: logo, overlay: badge)
+case "$res" in *'ERROR: '*'ui/'*) echo "FAIL: menu parse errors"; fail=1 ;; *) echo "PASS: no menu parse errors" ;; esac
+case "$res" in *'gfx/wolftv/logo'*) echo "PASS: WolfTV menu logo loaded" ;; *) echo "FAIL: gfx/wolftv/logo not loaded"; fail=1 ;; esac
+case "$res" in *'gfx/wolftv/badge'*) echo "PASS: WolfTV overlay badge loaded" ;; *) echo "FAIL: gfx/wolftv/badge not loaded"; fail=1 ;; esac
 
 # pure client: the listen-server commands do not exist
 case "$res" in *'Unknown command "devmap'*) echo "PASS: no built-in server (devmap unknown)" ;; *) echo "FAIL: devmap exists - built-in server present"; fail=1 ;; esac

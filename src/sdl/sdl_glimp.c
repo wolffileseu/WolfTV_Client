@@ -45,7 +45,7 @@
 
 #include "../sys/sys_local.h"
 #include "../client/client.h"
-#include "sdl_icon.h"
+#include "sdl_wtvicon.h" // wtv: WolfTV window icon (upstream: sdl_icon.h)
 #include "sdl_splash.h"
 
 #ifdef __APPLE__
@@ -1395,6 +1395,15 @@ void GLimp_SetGamma(unsigned char red[256], unsigned char green[256], unsigned c
 
 qboolean GLimp_SplashImage(qboolean (*LoadSplashImage)(const char *name, byte *data, unsigned int size, unsigned int width, unsigned int height, uint8_t bytes))
 {
+	// wtv: WolfTV splash (built-in wolftv/branding/icon.png), upstream splash as fallback
+	unsigned int        wtvSize = 0;
+	const unsigned char *wtvPng = CL_WtvBranding_SplashPNG(&wtvSize);
+
+	if (wtvPng && wtvSize)
+	{
+		return LoadSplashImage("splash.png", (byte *)wtvPng, wtvSize, 0, 0, 0);
+	}
+
 	return LoadSplashImage("splash.png",
 	                       (byte *)SDL_CLIENT_WINDOW_SPLASH_PNG,
 	                       SDL_CLIENT_WINDOW_SPLASH_PNG_len,

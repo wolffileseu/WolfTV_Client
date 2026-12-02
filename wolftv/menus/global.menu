@@ -1,0 +1,102 @@
+// WolfTV override of the ET:Legacy 2.86.2 legacy mod menu (etmain/ui/global.menu).
+// Shipped as a loose file in legacy/ui/: loose .menu files are searched before
+// every pk3 and allowed on pure servers. Images under gfx/wolftv/ are served by
+// the WolfTV engine itself (src/client/cl_wtvbranding.c). See docs/PATCHES-WTV.md.
+#include "ui/menudef.h"
+
+// Defines //
+#define WINDOW_WIDTH	__WINDOW_WIDTH
+#define WINDOW_HEIGHT	480
+
+assetGlobalDef {
+	// font
+	font		UI_FONT_ARIBLK_16 "ariblk" 16
+	font		UI_FONT_ARIBLK_27 "ariblk" 27
+	font		UI_FONT_COURBD_21 "courbd" 21
+	font		UI_FONT_COURBD_30 "courbd" 30
+
+	cursor		"ui/assets/3_cursor3"			// cursor
+	gradientBar "ui/assets/gradientbar1.tga"	// gradient bar
+
+	// sound/misc/menu2.wav is not in path
+	// itemFocusSound "sound/misc/menu2.wav"		// sound for item getting focus (via keyboard or mouse )
+
+	fadeClamp	1.0							// sets the fadeup alpha
+	fadeCycle	1							// how often fade happens in milliseconds
+	fadeAmount	0.1							// amount to adjust alpha per cycle
+
+	shadowColor 0.1 0.1 0.1 0.25			// shadow color
+}
+
+menuDef {
+	name		"backgroundmusic"
+	fullScreen	1
+	visible		1
+
+	onOpen {
+		playlooped "sound/music/menu_server.wav"
+	}
+}
+
+// Backgrounds //
+menuDef {
+	name		"background_1"
+	fullScreen	0
+	rect		0 0 WINDOW_WIDTH WINDOW_HEIGHT
+	visible		0
+
+	itemDef {
+		name		"colour"
+		rect		0 0 WINDOW_WIDTH WINDOW_HEIGHT
+		style		WINDOW_STYLE_FILLED
+		backcolor	0 0 0 1
+		visible		1
+		decoration
+	}
+
+	// WolfTV: 16:9 studio background, stretched over the full (widescreen) width
+	itemDef {
+		name		"wolftv_bg"
+		rect		0 0 WINDOW_WIDTH WINDOW_HEIGHT
+		style		WINDOW_STYLE_SHADER
+		background	"gfx/wolftv/menu_bg"
+		visible		1
+		decoration
+	}
+}
+
+menuDef {
+	name		"background_black"
+	fullScreen	0
+	rect		0 0 WINDOW_WIDTH WINDOW_HEIGHT
+	visible		0
+
+	itemDef {
+		name		"colour"
+		rect		0 0 WINDOW_WIDTH WINDOW_HEIGHT
+		style		WINDOW_STYLE_FILLED
+		background	"ui/assets/fadebox.tga"
+		backcolor	0 0 0 0
+		visible		1
+		decoration
+	}
+}
+
+// Fadebox //
+menuDef {
+	name		"fadebox_black"
+	fullScreen	0
+	rect		0 0 WINDOW_WIDTH WINDOW_HEIGHT
+	visible		1
+	alwaysontop
+
+	itemDef {
+      	name		"fadebox"
+		rect		0 0 WINDOW_WIDTH WINDOW_HEIGHT
+      	style		WINDOW_STYLE_FILLED
+ 		background	"ui/assets/fadebox.tga"
+		backcolor	0 0 0 0
+      	visible		1
+		decoration
+	}
+}

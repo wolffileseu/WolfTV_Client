@@ -2901,6 +2901,8 @@ void CL_InitRenderer(void)
 
 	cls.whiteShader = re.RegisterShader("white");
 
+	CL_WtvBranding_Register(); // wtv: overlay shaders
+
 	cls.consoleShader = re.RegisterShader("console-16bit");    // shader works with 16bit
 	//cls.consoleShader2 = re.RegisterShader("console2-16bit");    // shader works with 16bit
 
@@ -3129,15 +3131,15 @@ void CL_InitRef(void)
 	ri.CM_PointContents    = CM_PointContents;
 	ri.CM_DrawDebugSurface = CM_DrawDebugSurface;
 
-	ri.FS_ReadFile     = FS_ReadFile;
-	ri.FS_FreeFile     = FS_FreeFile;
+	ri.FS_ReadFile     = CL_WtvBranding_ReadFile;  // wtv: + built-in gfx/wolftv/ images
+	ri.FS_FreeFile     = CL_WtvBranding_FreeFile;
 	ri.FS_WriteFile    = FS_WriteFile;
 	ri.FS_FreeFileList = FS_FreeFileList;
 	ri.FS_ListFiles    = FS_ListFiles;
 	ri.FS_FileIsInPAK  = FS_FileIsInPAK;
 	ri.FS_FileExists   = FS_FileExists;
 
-	ri.FS_FOpenFileRead = FS_FOpenFileRead;
+	ri.FS_FOpenFileRead = CL_WtvBranding_FOpenFileRead; // wtv: + built-in gfx/wolftv/ images
 	ri.FS_Read          = FS_Read;
 
 	ri.Cvar_Get = Cvar_Get;

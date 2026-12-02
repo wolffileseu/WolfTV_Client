@@ -206,6 +206,14 @@ jobs:
           New-Item -ItemType Directory -Force (Join-Path $stage 'legacy') | Out-Null
           Copy-Item build-wolftv\wolftv.exe $stage
           Copy-Item build-wolftv\legacy\wolftv_assets.pk3 (Join-Path $stage 'legacy')
+          # WolfTV menu overrides (loose files win over every pk3, see docs/PATCHES-WTV.md)
+          New-Item -ItemType Directory -Force (Join-Path $stage 'legacy/ui') | Out-Null
+          Copy-Item build-wolftv\legacy\ui\*.menu (Join-Path $stage 'legacy/ui')
+          Get-ChildItem (Join-Path $stage 'legacy/ui') -File | ForEach-Object {
+            $m = Get-Content $_.FullName -Raw
+            if ($m -match '@WOLFTV_VERSION@') { throw "$($_.Name): WOLFTV_VERSION not substituted" }
+            if ($m -notmatch 'gfx/wolftv/') { throw "$($_.Name): no WolfTV branding" }
+          }
           Copy-Item (Join-Path 'modpk3' $env:ETL_MOD_PK3) (Join-Path $stage 'legacy')
           Copy-Item COPYING.txt $stage
           @(
@@ -216,7 +224,8 @@ jobs:
             "(branch wolffiles-tv, tag wolftv-$ver for releases)."
             ""
             "Install: unpack into a folder. legacy/ already holds the unmodified"
-            "ET:Legacy 2.86.2 mod pk3 ($env:ETL_MOD_PK3, GPLv3) and wolftv_assets.pk3."
+            "ET:Legacy 2.86.2 mod pk3 ($env:ETL_MOD_PK3, GPLv3), wolftv_assets.pk3 and"
+            "the WolfTV menus (legacy/ui/*.menu)."
             "The original game data is NOT included: copy pak0.pk3, pak1.pk3 and"
             "pak2.pk3 from an original Wolfenstein: Enemy Territory installation into"
             "etmain/ next to wolftv.exe."
@@ -243,7 +252,7 @@ jobs:
           $z = [System.IO.Compression.ZipFile]::OpenRead($zip)
           $entries = $z.Entries | ForEach-Object { $_.FullName } | Sort-Object
           "Zip entries:"; $entries
-          $expected = @('COPYING.txt', "legacy/$env:ETL_MOD_PK3", 'legacy/wolftv_assets.pk3', 'README-WolfTV.txt', 'wolftv.exe') | Sort-Object
+          $expected = @('COPYING.txt', "legacy/$env:ETL_MOD_PK3", 'legacy/wolftv_assets.pk3', 'README-WolfTV.txt', 'wolftv.exe', 'legacy/ui/global.menu', 'legacy/ui/ingame_main.menu', 'legacy/ui/main.menu', 'legacy/ui/profile_create_initial.menu') | Sort-Object
           if (($entries -join '|') -ne ($expected -join '|')) { $z.Dispose(); throw "Unexpected zip content" }
           if ($entries -match '\.dll$') { $z.Dispose(); throw "Zip must not contain DLLs" }
 
@@ -454,6 +463,13 @@ jobs:
           stage="dist/stage" # already holds the stripped $BIN
           mkdir -p "$stage/legacy"
           cp "$BUILD_DIR/legacy/wolftv_assets.pk3" "$stage/legacy/"
+          # WolfTV menu overrides (loose files win over every pk3, see docs/PATCHES-WTV.md)
+          mkdir -p "$stage/legacy/ui"
+          cp "$BUILD_DIR"/legacy/ui/*.menu "$stage/legacy/ui/"
+          for m in "$stage"/legacy/ui/*.menu; do
+            ! grep -q '@WOLFTV_VERSION@' "$m" || { echo "::error::$m: WOLFTV_VERSION not substituted"; exit 1; }
+            grep -q 'gfx/wolftv/' "$m" || { echo "::error::$m: no WolfTV branding"; exit 1; }
+          done
           cp "modpk3/$ETL_MOD_PK3" "$stage/legacy/"
           cp COPYING.txt "$stage/"
           cp misc/wolftv/wolftv-setup.sh "$stage/"
@@ -465,7 +481,8 @@ jobs:
           (branch wolffiles-tv, tag wolftv-$ver for releases).
 
           Install: unpack into a folder. legacy/ already holds the unmodified
-          ET:Legacy 2.86.2 mod pk3 ($ETL_MOD_PK3, GPLv3) and wolftv_assets.pk3.
+          ET:Legacy 2.86.2 mod pk3 ($ETL_MOD_PK3, GPLv3), wolftv_assets.pk3 and
+          the WolfTV menus (legacy/ui/*.menu).
           The original game data is NOT included: copy pak0.pk3, pak1.pk3 and
           pak2.pk3 from an original Wolfenstein: Enemy Territory installation into
           etmain/ next to $BIN.
@@ -485,13 +502,15 @@ jobs:
           stock behaviour, +set in_wtvMouseDebug 1 logs mouse input once per second.
           EOF
           chmod 755 "$stage/$BIN" "$stage/wolftv-setup.sh"
-          chmod 644 "$stage/legacy/wolftv_assets.pk3" "$stage/legacy/$ETL_MOD_PK3" "$stage/COPYING.txt" "$stage/README-WolfTV.txt"
+          chmod 644 "$stage/legacy/wolftv_assets.pk3" "$stage/legacy/$ETL_MOD_PK3" "$stage/COPYING.txt" "$stage/README-WolfTV.txt" "$stage"/legacy/ui/*.menu
           tar --owner=0 --group=0 --numeric-owner -C "$stage" -czf "dist/$name.tar.gz" \
-            "$BIN" "legacy/$ETL_MOD_PK3" legacy/wolftv_assets.pk3 COPYING.txt README-WolfTV.txt wolftv-setup.sh
+            "$BIN" "legacy/$ETL_MOD_PK3" legacy/wolftv_assets.pk3 COPYING.txt README-WolfTV.txt wolftv-setup.sh \
+            legacy/ui/global.menu legacy/ui/ingame_main.menu legacy/ui/main.menu legacy/ui/profile_create_initial.menu
 
           echo "Tarball:"; tar -tvzf "dist/$name.tar.gz"
           entries="$(tar -tzf "dist/$name.tar.gz" | sort | tr '\n' '|')"
-          expected="$(printf '%s\n' COPYING.txt README-WolfTV.txt "$BIN" "legacy/$ETL_MOD_PK3" legacy/wolftv_assets.pk3 wolftv-setup.sh | sort | tr '\n' '|')"
+          expected="$(printf '%s\n' COPYING.txt README-WolfTV.txt "$BIN" "legacy/$ETL_MOD_PK3" legacy/wolftv_assets.pk3 wolftv-setup.sh \
+            legacy/ui/global.menu legacy/ui/ingame_main.menu legacy/ui/main.menu legacy/ui/profile_create_initial.menu | sort | tr '\n' '|')"
           [ "$entries" = "$expected" ] || { echo "::error::unexpected tarball content: $entries"; exit 1; }
           tar -tvzf "dist/$name.tar.gz" wolftv-setup.sh | grep -q '^-rwxr-xr-x' || { echo "::error::wolftv-setup.sh must be 755"; exit 1; }
           if tar -tzf "dist/$name.tar.gz" | grep -q '\.so'; then echo "::error::no shared libraries in the tarball"; exit 1; fi
