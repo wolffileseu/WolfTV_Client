@@ -747,7 +747,10 @@ tags (`git tag -a`/`-s`) in this repo and do not fetch upstream `v*` tags.
 
 ### Release process
 
-1. Bump `set(WOLFTV_VERSION "X.Y.Z")` in `cmake/ETLVersion.cmake`.
+1. Bump `set(WOLFTV_VERSION "X.Y.Z")` in `cmake/ETLVersion.cmake`, write
+   `wolftv/release-notes/X.Y.Z.md` and update `README.md` (the WolfTV part
+   at the top: highlights, settings table, package contents, version and
+   ET:Legacy base strings). Every feature change updates the README too.
 2. Commit (`wtv: release X.Y.Z`) and push `wolffiles-tv`; wait for the
    branch build to pass.
 3. Create a **lightweight** tag on that commit: `git tag wolftv-X.Y.Z`.
