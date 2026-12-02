@@ -13,14 +13,17 @@ concurrency:
 permissions:
   contents: read
 
-# Unmodified official ET:Legacy 2.83.2 mod pk3 (GPLv3) bundled into every
+# Unmodified official ET:Legacy 2.86.2 mod pk3 (GPLv3) bundled into every
 # package, pinned by URL and SHA-256 (see docs/PATCHES-WTV.md).
 env:
-  ETL_MOD_URL: https://www.etlegacy.com/download/file/712
-  ETL_MOD_ZIP: etlegacy-mod-v2.83.2.zip
-  ETL_MOD_ZIP_SHA256: e2eeed4036d07d29b4828564b5e697b5b61a41327feda4f8e3fd3f405336ef09
-  ETL_MOD_PK3: legacy_v2.83.2.pk3
-  ETL_MOD_PK3_SHA256: f57e553963bfb2b06d4889d30cf2f666c0f86dcec806f62197a9129c97c80502
+  # ET:Legacy release the fork is based on. Must equal VERSION.txt; ET_VERSION
+  # is then exactly "ET Legacy 2.86-dirty <cpu> <date>" (checked per build).
+  ETL_BASE_VERSION: 2.86.2
+  ETL_MOD_URL: https://www.etlegacy.com/download/file/797
+  ETL_MOD_ZIP: etlegacy-mod-v2.86.2.zip
+  ETL_MOD_ZIP_SHA256: f5b268f64c989c0060bb944649fbeee7be6d0b0c38b66b209cb362ad1dade741
+  ETL_MOD_PK3: legacy_v2.86.2.pk3
+  ETL_MOD_PK3_SHA256: 5cf7dceefa33a0551e401c9ea6a4dc6baaa15d641ac37a182b11cdeab26f9e46
 
 jobs:
   meta:
@@ -35,7 +38,7 @@ jobs:
           fetch-depth: 1
 
       # ETLVersion.cmake runs `git describe` without --match: an annotated tag of
-      # any name would replace "2.83-dirty" in ET_VERSION (etVersion userinfo /
+      # any name would replace "2.86-dirty" in ET_VERSION (etVersion userinfo /
       # serverinfo). Release tags must be lightweight.
       - name: Tag must be lightweight
         if: startsWith(github.ref, 'refs/tags/')
@@ -53,6 +56,11 @@ jobs:
           [ -n "$wtv" ] || { echo "::error::WOLFTV_VERSION not found"; exit 1; }
           major="$(sed -n 's/^VERSION_MAJOR \([0-9]*\).*/\1/p' VERSION.txt)"
           minor="$(sed -n 's/^VERSION_MINOR \([0-9]*\).*/\1/p' VERSION.txt)"
+          patch="$(sed -n 's/^VERSION_PATCH \([0-9]*\).*/\1/p' VERSION.txt)"
+          [ "$major.$minor.$patch" = "$ETL_BASE_VERSION" ] \
+            || { echo "::error::VERSION.txt is $major.$minor.$patch, expected ETL_BASE_VERSION $ETL_BASE_VERSION"; exit 1; }
+          [ "$ETL_MOD_PK3" = "legacy_v$ETL_BASE_VERSION.pk3" ] \
+            || { echo "::error::ETL_MOD_PK3 $ETL_MOD_PK3 does not match ETL_BASE_VERSION $ETL_BASE_VERSION"; exit 1; }
           echo "wolftv=$wtv" >> "$GITHUB_OUTPUT"
           echo "etl_short=$major.$minor" >> "$GITHUB_OUTPUT"
           echo "WOLFTV_VERSION=$wtv, ET:Legacy short version=$major.$minor"
@@ -197,7 +205,7 @@ jobs:
             "(branch wolffiles-tv, tag wolftv-$ver for releases)."
             ""
             "Install: unpack into a folder. legacy/ already holds the unmodified"
-            "ET:Legacy 2.83.2 mod pk3 ($env:ETL_MOD_PK3, GPLv3) and wolftv_assets.pk3."
+            "ET:Legacy 2.86.2 mod pk3 ($env:ETL_MOD_PK3, GPLv3) and wolftv_assets.pk3."
             "The original game data is NOT included: copy pak0.pk3, pak1.pk3 and"
             "pak2.pk3 from an original Wolfenstein: Enemy Territory installation into"
             "etmain/ next to wolftv.exe."
@@ -436,7 +444,7 @@ jobs:
           (branch wolffiles-tv, tag wolftv-$ver for releases).
 
           Install: unpack into a folder. legacy/ already holds the unmodified
-          ET:Legacy 2.83.2 mod pk3 ($ETL_MOD_PK3, GPLv3) and wolftv_assets.pk3.
+          ET:Legacy 2.86.2 mod pk3 ($ETL_MOD_PK3, GPLv3) and wolftv_assets.pk3.
           The original game data is NOT included: copy pak0.pk3, pak1.pk3 and
           pak2.pk3 from an original Wolfenstein: Enemy Territory installation into
           etmain/ next to $BIN.
