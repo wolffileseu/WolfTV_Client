@@ -18,6 +18,7 @@ What is different from upstream ET: Legacy:
 * Engine contracts are unchanged: `etmain`, `legacy` and other `fs_game` dirs, pk3 names, cvar names,
   and homepath still use the ET: Legacy names. Servers see the client as `WolfTV <ver> <platform> <date>`
   (`cl_wtvIdentity 0` restores the upstream `ET Legacy ...` identity; see `docs/PATCHES-WTV.md`).
+* Pure client: no built-in server (`map`/`devmap` do not exist; `WOLFTV_CLIENT_ONLY`).
 * `wtv:` commits add the WolfTV agent integration (query/action/demo features).
 
 > **Agent config:** the WolfTV agent (separate repo) starts the client by executable name via

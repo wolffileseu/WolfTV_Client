@@ -22,7 +22,7 @@ game servers the client identifies itself as `WolfTV <ver> <cpu> <date>`
 | 1.0.0 | Rebrand, agent protocol, asset pk3, Windows Win32 release |
 | 1.1.0 | New platforms: Linux x86_64, i386, aarch64 releases (+ debug-info tarballs, `wolftv-setup.sh`); hello version derived from `WOLFTV_VERSION` |
 | 1.1.1 | Packages bundle the unmodified ET:Legacy 2.83.2 mod pk3 (self-contained apart from game data); remote desktop mouse fix (`in_wtvMouseMode`, `in_wtvMouseDebug`) |
-| 1.2.0 | Engine rebased on the ET:Legacy **v2.86.2** release (merge, see "Upstream base and upgrade procedure"); bundles the 2.86.2 mod pk3; ET_VERSION now `ET Legacy 2.86-dirty ...` (fallback), client identity `WolfTV <ver> <cpu> <date>` (`cl_wtvIdentity`); remaining user-facing ET:Legacy dialog/error texts rebranded; `com_motd` defaults to 0, default player name `WolfTV` |
+| 1.2.0 | Engine rebased on the ET:Legacy **v2.86.2** release (merge, see "Upstream base and upgrade procedure"); bundles the 2.86.2 mod pk3; ET_VERSION now `ET Legacy 2.86-dirty ...` (fallback), client identity `WolfTV <ver> <cpu> <date>` (`cl_wtvIdentity`); remaining user-facing ET:Legacy dialog/error texts rebranded; `com_motd` defaults to 0, default player name `WolfTV`; pure client without built-in server (`WOLFTV_CLIENT_ONLY`) |
 
 Release notes per version live in `wolftv/release-notes/<version>.md`; the
 release job publishes that file (a generic text if it is missing).
@@ -449,11 +449,37 @@ clients differently (it only prints `etVersion` in the player list).
 | legacy server mod `g_cmds_ext.c:607` | prints `etVersion` in the player list | shows `WolfTV ...` |
 | `irc_client.c` CTCP VERSION / QUIT | identity text | active `etVersion` |
 | `--version`, `versionInfo` | display | see above |
-| `sv_main.c:750/836` server info `version`, `con_win32.c:292`, `sys_win32.c:1137` (crash dump), `common.c:3302` (config header), `db_sqlite3.c:280` | listen/dedicated server, local only | unchanged (ET_VERSION / Q3_VERSION) |
+| `sv_main.c:750/836` server info `version`, `sv_client.c` | built-in server | not built (`WOLFTV_CLIENT_ONLY`, see "Pure client") |
+| `con_win32.c:292`, `sys_win32.c:1137` (crash dump), `common.c:3302` (config header), `db_sqlite3.c:280` | dedicated console title, local only | unchanged (ET_VERSION / Q3_VERSION) |
 | HTTP (`dl_main_curl.c`): User-Agent `ID_DOWNLOAD/2.0 <curl>` | no engine identity | unchanged; master (`getservers`) and auth requests carry no client version, MOTD (`version` = `ETLEGACY_VERSION_SHORT`) is off by default |
 
 Internal names (`PRODUCT_NAME`, `PRODUCT_LABEL`, homepath, cvars, pk3
 names) are unchanged; none of them leaks into the WolfTV identity.
+
+## Pure client (`WOLFTV_CLIENT_ONLY`)
+
+WolfTV never hosts a game. `WOLFTV_CLIENT_ONLY` (CMake option, default `ON`)
+removes `src/server/*` from the client executable: there is no listen server,
+and `map`, `devmap`, `spmap`, `spdevmap`, `killserver` and the other server
+commands do not exist ("Unknown command"). `BUILD_SERVER` (dedicated
+`etlded`) stays `OFF` as before.
+
+`src/client/cl_wtvnoserver.c` (built only with the option) replaces the few
+server entry points the engine still calls (`SV_Init`, `SV_Shutdown`,
+`SV_Frame`, `SV_PacketEvent`, `SV_GameCommand`, `SV_FrameMsec`,
+`SV_SendQueuedPackets`, `SV_ShutdownGameProgs`, `SV_SendServerCommand`) with
+no-ops, and defines the server globals referenced by the unreachable server
+half of `auth.c` (`svs`, `gvm`) and the `sv_packetloss`/`sv_packetdelay`
+cvars that `net_chan.c` reads for every packet. The botlib stays in the build:
+its precompiler (`PC_*`) parses the menu and HUD scripts of the ui and cgame
+modules, so `SV_Init` initialises it like upstream `SV_BotInitBotLib`, with
+only print, memory and file-system imports.
+
+Client features are unaffected: connecting, spectating, client demo
+recording and playback (`dm_84`), downloads, the agent control channel. CI
+fails if the server marker string `Server Initialization` is found in any
+client binary, and the Linux smoke test checks that `devmap` is unknown.
+`-DWOLFTV_CLIENT_ONLY=OFF` restores the upstream client with built-in server.
 
 ## WolfTV defaults: no MOTD, player name
 
@@ -703,8 +729,9 @@ statically reviewed.
 
 The repo defaults produce the WolfTV single-exe client build:
 `BUILD_SERVER=OFF`, `BUILD_MOD=OFF`, `RENDERER_DYNAMIC=OFF` (renderer
-linked statically into `wolftv.exe`, no renderer DLL) and
-`FEATURE_AUTOUPDATE=OFF`. A plain configure is enough.
+linked statically into `wolftv.exe`, no renderer DLL),
+`FEATURE_AUTOUPDATE=OFF` and `WOLFTV_CLIENT_ONLY=ON` (no built-in server,
+see "Pure client"). A plain configure is enough.
 
 Windows (Developer PowerShell for VS):
 
@@ -723,7 +750,7 @@ cmake --build build --target etl -j
 ```
 
 CMake caches options: an existing build dir keeps its old values, so
-either configure a fresh dir or pass the four options explicitly with
+either configure a fresh dir or pass the five options explicitly with
 `-D...=OFF`. `easybuild.sh` / `easybuild.bat` and `app/build.gradle`
 pass their own `-D` values and are not WolfTV build entry points.
 
