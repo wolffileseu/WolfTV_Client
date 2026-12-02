@@ -266,7 +266,7 @@ static void SV_ETTV_EmitPlayerstates(client_t *client, msg_t *msg)
 
 	MSG_WriteByte(msg, svc_ettv_playerstates);
 
-	if (!svcls.isTVGame)
+	if (!svcls.TVServer)
 	{
 		for (i = 0; i < sv_maxclients->integer; i++)
 		{
@@ -668,7 +668,7 @@ static void SV_AddEntitiesVisibleFromPoint(client_t *cl, vec3_t origin, clientSn
 			continue;
 		}
 
-		if (cl->ettvClient || (svcls.isTVGame && ent->s.number < MAX_CLIENTS))
+		if (cl->ettvClient || (svcls.TVServer && ent->s.number < MAX_CLIENTS))
 		{
 			SV_AddEntToSnapshot(cl, playerEnt, svEnt, ent, eNums);
 			continue;
@@ -1470,6 +1470,11 @@ static qboolean SV_OverheadIsEBSShoutcastEntity(const entityState_t *ent)
 	return ent->eType == ET_EBS_SHOUTCAST;
 }
 
+static qboolean SV_OverheadIsEBSFireteamEntity(const entityState_t *ent)
+{
+	return ent->eType == ET_EBS_FIRETEAM;
+}
+
 static qboolean SV_OverheadIsPlayerEntity(const entityState_t *ent)
 {
 	return ent->eType == ET_PLAYER;
@@ -1486,8 +1491,11 @@ void SV_InitNetworkOverhead(void)
 	net_overhead.slices[1].name            = "ET_EBS_SHOUTCAST";
 	net_overhead.slices[1].processEntity_f = &SV_OverheadIsEBSShoutcastEntity;
 
-	net_overhead.slices[2].name            = "ET_PLAYER";
-	net_overhead.slices[2].processEntity_f = &SV_OverheadIsPlayerEntity;
+	net_overhead.slices[2].name            = "ET_EBS_FIRETEAM";
+	net_overhead.slices[2].processEntity_f = &SV_OverheadIsEBSFireteamEntity;
+
+	net_overhead.slices[3].name            = "ET_PLAYER";
+	net_overhead.slices[3].processEntity_f = &SV_OverheadIsPlayerEntity;
 	net_overhead.numSlices                 = 0;
 }
 

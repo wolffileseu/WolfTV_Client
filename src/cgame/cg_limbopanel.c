@@ -34,6 +34,9 @@
 
 #include "cg_local.h"
 
+extern const char *cg_skillRewards[SK_NUM_SKILLS][NUM_SKILL_LEVELS - 1];
+extern const char *cg_skillRewardsDetails[SK_NUM_SKILLS][NUM_SKILL_LEVELS - 1];
+
 #define SOUNDEVENT(sound) trap_S_StartLocalSound(sound, CHAN_LOCAL_SOUND)
 
 #define SOUND_SELECT    SOUNDEVENT(cgs.media.sndLimboSelect)
@@ -187,35 +190,6 @@ MEDAL_PIC(3);
 MEDAL_PIC(4);
 MEDAL_PIC(5);
 MEDAL_PIC(6);
-
-#ifdef FEATURE_PRESTIGE
-#define SKILL_PIC_GAP   ((SKILL_PIC_SIZE - (SKILL_PIC_WIDTH * SKILL_PIC_COUNT)) / (SKILL_PIC_COUNT + 1.f))
-#define SKILL_PIC_COUNT 7.f
-#define SKILL_PIC_WIDTH 22.f
-#define SKILL_PIC_X     450.f
-#define SKILL_PIC_SIZE  (630.f - SKILL_PIC_X)
-#define SKILL_PIC(number)                \
-		static panel_button_t skillPic ## number = {         \
-			NULL,                                   \
-			NULL,                                   \
-			{ SKILL_PIC_X + SKILL_PIC_GAP + ((number) * (SKILL_PIC_GAP + SKILL_PIC_WIDTH)),119,                                                                           SKILL_PIC_WIDTH, 26 }, \
-			{ number,                     0,                                                                             0,               0, 0, 0, 0, 0}, \
-			NULL,                         /* font       */              \
-			NULL,                         /* keyDown    */              \
-			NULL,                         /* keyUp  */                  \
-			CG_LimboPanel_RenderPrestige,        \
-			NULL,                                \
-			0,                                   \
-		}
-
-SKILL_PIC(0);
-SKILL_PIC(1);
-SKILL_PIC(2);
-SKILL_PIC(3);
-SKILL_PIC(4);
-SKILL_PIC(5);
-SKILL_PIC(6);
-#endif
 
 #define TEAM_COUNTER_GAP    ((TEAM_COUNTER_SIZE - (TEAM_COUNTER_WIDTH * TEAM_COUNTER_COUNT)) / (TEAM_COUNTER_COUNT + 1.f))
 #define TEAM_COUNTER_COUNT  3.f
@@ -542,36 +516,6 @@ static panel_button_t playerSkillIcon2 =
 	NULL,
 	0
 };
-
-#ifdef FEATURE_PRESTIGE
-static panel_button_t playerPrestigeText =
-{
-	NULL,
-	NULL,
-	{ 576,                      16,   60, 16 },
-	{ 0,                        0,    0,  0, 0, 0, 0, 0},
-	&spawnLimboFont,            // font
-	NULL,                       // keyDown
-	NULL,                       // keyUp
-	CG_LimboPanel_Prestige_Draw,
-	NULL,
-	0
-};
-
-static panel_button_t playerPrestigeIcon =
-{
-	NULL,
-	NULL,
-	{ 616,                           4,   16, 16 },
-	{ 2,                             0,   0,  0, 0, 0, 0, 0},
-	NULL,                            // font
-	NULL,                            // keyDown
-	NULL,                            // keyUp
-	CG_LimboPanel_RenderPrestigeIcon,
-	NULL,
-	0
-};
-#endif
 
 // =======================
 
@@ -1139,27 +1083,18 @@ static panel_button_t *limboPanelButtons[] =
 	&filterButton5,           &filterButton6,             &filterButton7,         &filterButton8,
 	&filterTitleText,
 
-	&medalPic0,               &medalPic1,                 &medalPic2,             &medalPic3,     &medalPic4,    &medalPic5,  &medalPic6,
-#ifdef FEATURE_PRESTIGE
-	&skillPic0,               &skillPic1,                 &skillPic2,             &skillPic3,     &skillPic4,    &skillPic5,  &skillPic6,
-#endif
+	&medalPic0,               &medalPic1,                 &medalPic2,             &medalPic3,     &medalPic4,    &medalPic5,&medalPic6,
 
 	&teamCounter0,            &teamCounter1,              &teamCounter2,
 	&teamCounterLight0,       &teamCounterLight1,         &teamCounterLight2,
 	&teamButton0,             &teamButton1,               &teamButton2,
 
 	&playerLimboHead,
-#ifdef FEATURE_PRESTIGE
-	&playerPrestigeText,      &playerPrestigeIcon,
-#endif
 	&playerXPCounter,         &playerXPCounterText,
 
 	&respawnCounter,          &respawnCounterText,
 	&mapTimeCounter,          &mapTimeCounter2,           &mapTimeCounterText,
 	&spawnPointText,          &spawnPointButton,
-
-	&playerSkillCounter0,     &playerSkillCounter1,       &playerSkillCounter2,
-	&playerSkillIcon0,        &playerSkillIcon1,          &playerSkillIcon2,
 
 	&objectivePanel,          &objectivePanelTitle,       &objectivePanelText,
 	&objectivePanelButtonUp,  &objectivePanelButtonDown,
@@ -1174,6 +1109,9 @@ static panel_button_t *limboPanelButtons[] =
 	&cancelButton,            &cancelButtonText,
 
 	&nameEdit,
+
+	&playerSkillIcon0,        &playerSkillIcon1,          &playerSkillIcon2,
+	&playerSkillCounter0,     &playerSkillCounter1,       &playerSkillCounter2,
 
 	&weaponLight1,            &weaponLight2,
 	&weaponLight1Text,        &weaponLight2Text,
@@ -2408,94 +2346,6 @@ void CG_LimboPanel_RenderSkillIcon(panel_button_t *button)
 	CG_DrawPic(button->rect.x, button->rect.y, button->rect.w, button->rect.h, shader);
 }
 
-#ifdef FEATURE_PRESTIGE
-/**
- * @brief CG_LimboPanel_Prestige_Draw
- * @param[in] button
- */
-void CG_LimboPanel_Prestige_Draw(panel_button_t *button)
-{
-	const char *text = NULL;
-	float      w;
-
-	if (cg_gameType.integer == GT_WOLF_STOPWATCH || cg_gameType.integer == GT_WOLF_LMS || cg_gameType.integer == GT_WOLF_CAMPAIGN)
-	{
-		return;
-	}
-
-	if (!cgs.prestige)
-	{
-		return;
-	}
-
-	if (cgs.clientinfo[cg.clientNum].shoutcaster)
-	{
-		return;
-	}
-
-	text = va("%3i", cgs.clientinfo[cg.clientNum].prestige);
-
-	w = CG_Text_Width_Ext(text, button->font->scalex, 0, button->font->font);
-	CG_Text_Paint_Ext(button->rect.x + (button->rect.w - w) * 0.5f, button->rect.y, button->font->scalex, button->font->scaley, button->font->colour, CG_TranslateString(text), 0, 0, button->font->style, button->font->font);
-}
-
-/**
- * @brief CG_LimboPanel_RenderPrestigeIcon
- * @param[in] button
- */
-void CG_LimboPanel_RenderPrestigeIcon(panel_button_t *button)
-{
-	int i, j, skillMax, cnt = 0;
-
-	if (cg_gameType.integer == GT_WOLF_STOPWATCH || cg_gameType.integer == GT_WOLF_LMS || cg_gameType.integer == GT_WOLF_CAMPAIGN)
-	{
-		return;
-	}
-
-	if (!cgs.prestige)
-	{
-		return;
-	}
-
-	if (cgs.clientinfo[cg.clientNum].shoutcaster)
-	{
-		return;
-	}
-
-	// count the number of maxed out skills
-	for (i = 0; i < SK_NUM_SKILLS; i++)
-	{
-		skillMax = 0;
-
-		// check skill max level
-		for (j = NUM_SKILL_LEVELS - 1; j >= 0; j--)
-		{
-			if (GetSkillTableData(i)->skillLevels[j] >= 0)
-			{
-				skillMax = j;
-				break;
-			}
-		}
-
-		if (cgs.clientinfo[cg.clientNum].skill[i] >= skillMax)
-		{
-			cnt++;
-		}
-	}
-
-	if (cnt < SK_NUM_SKILLS)
-	{
-		CG_DrawPic(button->rect.x, button->rect.y, button->rect.w, button->rect.h, cgs.media.prestigePics[0]);
-	}
-	else
-	{
-		trap_R_SetColor(colorYellow);
-		CG_DrawPic(button->rect.x, button->rect.y, button->rect.w, button->rect.h, cgs.media.prestigePics[2]);
-		trap_R_SetColor(NULL);
-	}
-}
-#endif
-
 /**
  * @brief CG_LimboPanel_WeaponLights_KeyDown
  * @param[in] button
@@ -3212,83 +3062,6 @@ void CG_LimboPanel_RenderMedal(panel_button_t *button)
 	}
 }
 
-#ifdef FEATURE_PRESTIGE
-/**
- * @brief CG_LimboPanel_RenderPrestige
- * @param[in] button
- */
-void CG_LimboPanel_RenderPrestige(panel_button_t *button)
-{
-	qhandle_t shader;
-	vec4_t    color = { 1.0f, 1.0f, 1.0f, 0.4f };
-	int       i, skillMax = 0;
-
-	if (cgs.gametype == GT_WOLF_CAMPAIGN || cgs.gametype == GT_WOLF_STOPWATCH || cgs.gametype == GT_WOLF_LMS)
-	{
-		return;
-	}
-
-	if (!cgs.prestige)
-	{
-		return;
-	}
-
-	switch (button->data[0])
-	{
-	case 0:
-		shader = cgs.media.limboSkillsBS;
-		break;
-	case 1:
-		shader = cgs.media.limboClassButtons[PC_ENGINEER];
-		break;
-	case 2:
-		shader = cgs.media.limboClassButtons[PC_MEDIC];
-		break;
-	case 3:
-		shader = cgs.media.limboClassButtons[PC_FIELDOPS];
-		break;
-	case 4:
-		shader = cgs.media.limboSkillsLW;
-		break;
-	case 5:
-		shader = cgs.media.limboClassButtons[PC_SOLDIER];
-		break;
-	case 6:
-		shader = cgs.media.limboClassButtons[PC_COVERTOPS];
-		break;
-	default:
-		return;
-	}
-
-	CG_DrawPic(button->rect.x, button->rect.y, button->rect.w, button->rect.h, cgs.media.limboObjectiveBack[2]);
-
-	// check skill max level
-	for (i = NUM_SKILL_LEVELS - 1; i >= 0; i--)
-	{
-		if (GetSkillTableData(button->data[0])->skillLevels[i] >= 0)
-		{
-			skillMax = i;
-			break;
-		}
-	}
-
-	if (cgs.clientinfo[cg.clientNum].skill[button->data[0]] >= skillMax)
-	{
-		trap_R_SetColor(color);
-		CG_DrawPic(button->rect.x + 2, button->rect.y + 4, button->rect.w - 4, button->rect.h - 8, shader);
-		trap_R_SetColor(NULL);
-		CG_DrawPic(button->rect.x + 2, button->rect.y + 4, button->rect.w - 4, button->rect.h - 8, cgs.media.ccStamps[0]);
-	}
-	else
-	{
-		color[3] = 0.5f;
-		trap_R_SetColor(color);
-		CG_DrawPic(button->rect.x + 2, button->rect.y + 4, button->rect.w - 4, button->rect.h - 8, shader);
-		trap_R_SetColor(NULL);
-	}
-}
-#endif
-
 /**
  * @brief CG_LimboPanel_RenderCounter_IsReversed
  * @param[in] button
@@ -3359,6 +3132,28 @@ void CG_LimboPanelRenderText_SkillsText(panel_button_t *button)
 	BG_PanelButtonsRender_Text(button);
 }
 
+static void CG_LimboPanel_DrawToolTips(rectDef_t *rect, panel_button_text_t *font, vec4_t color, char *text)
+{
+	float  h;
+	float  w;
+	int    lineNumber  = 1;
+	vec4_t clrBdr      = { 0.5f, 0.5f, 0.5f, 0.5f };
+	vec4_t clrBck      = { 0.0f, 0.0f, 0.0f, 0.8f };
+	char   buffer[256] = { 0 };
+
+	h = CG_Text_Height_Ext_Float("A", font->scalex, 0, font->font);
+	w = 256;
+
+	CG_WordWrapString(text, CG_MaxCharsForWidth(text, font->scalex, &cgs.media.limboFont2, w), buffer, sizeof(buffer), &lineNumber);
+
+	CG_FillRect(rect->x - w - 4, rect->y - h * 2, w + 8, h * (lineNumber + 2.5) * 2, clrBck);
+	CG_DrawRect_FixedBorder(rect->x - w - 4, rect->y - h * 2, w + 8, h * (lineNumber + 2.5) * 2, 1, clrBdr);
+
+	CG_DrawMultilineText(rect->x - w, rect->y, w - 8, font->scalex, font->scaley, color,
+	                     CG_TranslateString(buffer),
+	                     2 * h, 0, 0, ITEM_TEXTSTYLE_SHADOWED, ITEM_ALIGN_LEFT, font->font);
+}
+
 #define MAX_ROLLERS 8
 #define COUNTER_ROLLTOTAL (cg.time - button->data[4])
 static const vec4_t clrSkillCounterDisable = { 1.f, 0.f, 0.f, 1.f };
@@ -3369,14 +3164,18 @@ static const vec4_t clrSkillCounterDisable = { 1.f, 0.f, 0.f, 1.f };
  */
 void CG_LimboPanel_RenderCounter(panel_button_t *button)
 {
-	float     x, w;
-	float     count[MAX_ROLLERS];
-	int       i, j;
-	qhandle_t shaderBack;
-	qhandle_t shaderRoll;
-	int       numimages;
-	float     counter_rolltime;
-	int       num, value;
+	static rectDef_t   toolTipRect       = { 0, 0, 0, 0 };
+	static skillType_t toolTipSkill      = SK_NUM_SKILLS;
+	static int         toolTipSkillNum   = -1;
+	static int         toolTipSkillLevel = -1;
+	float              x, w;
+	float              count[MAX_ROLLERS];
+	int                i, j;
+	qhandle_t          shaderBack;
+	qhandle_t          shaderRoll;
+	int                numimages;
+	float              counter_rolltime;
+	int                num, value;
 
 	value            = CG_LimboPanel_RenderCounter_ValueForButton(button);
 	counter_rolltime = CG_LimboPanel_RenderCounter_RollTimeForButton(button, value);
@@ -3489,8 +3288,19 @@ void CG_LimboPanel_RenderCounter(panel_button_t *button)
 
 		skill = CG_LimboPanel_ClassSkillForPosition(button->data[1]);
 
+		// First skill counter iteration, reset tool
+		if (button->data[1] == 0)
+		{
+			memset(&toolTipRect, 0, sizeof(toolTipRect));
+			toolTipSkill      = SK_NUM_SKILLS;
+			toolTipSkillNum   = -1;
+			toolTipSkillLevel = -1;
+		}
+
 		for (i = 0; i < num; i++)
 		{
+			rectDef_t rect = { x, button->rect.y, w, button->rect.h };
+
 			if (GetSkillTableData(skill)->skillLevels[i + 1] < 0)
 			{
 				trap_R_SetColor(clrSkillCounterDisable);
@@ -3501,7 +3311,15 @@ void CG_LimboPanel_RenderCounter(panel_button_t *button)
 				trap_R_SetColor(NULL);
 			}
 
-			CG_LimboPanel_RenderCounterNumber(x, button->rect.y, w, button->rect.h, count[i], shaderBack, shaderRoll, numimages);
+			CG_LimboPanel_RenderCounterNumber(rect.x, rect.y, rect.w, rect.h, count[i], shaderBack, shaderRoll, numimages);
+
+			if (BG_CursorInRect(&rect))
+			{
+				Com_Memcpy(&toolTipRect, &rect, sizeof(toolTipRect));
+				toolTipSkill      = skill;
+				toolTipSkillNum   = i + 1;
+				toolTipSkillLevel = i;
+			}
 
 			x += w + button->data[6];
 		}
@@ -3518,9 +3336,24 @@ void CG_LimboPanel_RenderCounter(panel_button_t *button)
 
 	trap_R_SetColor(NULL);
 
+	// class count / team count
 	if (button->data[0] == 0 || button->data[0] == 1)
 	{
 		CG_DrawPic(button->rect.x - 2, button->rect.y - 2, button->rect.w * 1.4f, button->rect.h + 7, cgs.media.limboCounterBorder);
+	}
+	else if (button->data[0] == 4)  // skill count
+	{
+		if (toolTipSkill != SK_NUM_SKILLS)
+		{
+			qboolean isSkillAvailable = GetSkillTableData(toolTipSkill)->skillLevels[toolTipSkillNum] >= 0;
+			qboolean isSkillUnlocked  = isSkillAvailable && cgs.clientinfo[cg.clientNum].skill[toolTipSkill] >= toolTipSkillNum;
+
+			CG_LimboPanel_DrawToolTips(&toolTipRect, &objectivePanelTxt, colorWhite,
+			                           va("%s%s\n%sLevel %i: %s\n^*%s", GetSkillTableData(toolTipSkill)->skillNames, isSkillAvailable ? "" : " ^1[SKILL LEVEL DISABLED]",
+			                              isSkillUnlocked ? "^2" : "^9", toolTipSkillLevel + 1,
+			                              CG_TranslateString(cg_skillRewards[toolTipSkill][toolTipSkillLevel]),
+			                              CG_TranslateString(cg_skillRewardsDetails[toolTipSkill][toolTipSkillLevel])));
+		}
 	}
 }
 

@@ -2088,21 +2088,15 @@ void ClientUserinfoChanged(int clientNum)
 	               );
 	*/
 	infoLen = sizeof(configStr);
-	len     = snprintf(configStr, infoLen - len, "n\\%s\\t\\%i\\c\\%i\\lc\\%i\\sp\\%i\\msp\\%i\\r\\%i\\m\\%s\\s\\%s",
+	len     = snprintf(configStr, infoLen - len, "n\\%s\\t\\%i\\c\\%i\\lc\\%i\\r\\%i\\m\\%s\\s\\%s",
 	                   client->pers.netname,
 	                   client->sess.sessionTeam,
 	                   client->sess.playerType,
 	                   client->sess.latchPlayerType,
-	                   Com_Clamp(0, (level.numSpawnPoints - 1), ent->client->sess.resolvedSpawnPointIndex) + 1,
-	                   client->sess.userMinorSpawnPointValue,
 	                   client->sess.rank,
 	                   medalStr,
 	                   skillStr
 	                   );
-
-#ifdef FEATURE_PRESTIGE
-	len += snprintf(configStr + len, infoLen - len, "\\p\\%i", client->sess.prestige);
-#endif
 
 	if (client->disguiseClientNum)
 	{
@@ -2317,14 +2311,7 @@ char *ClientConnect(int clientNum, qboolean firstTime, qboolean isBot)
 
 				if (!Q_strncmp(cl->pers.cl_guid, cs_guid, MAX_GUID_LENGTH + 1))
 				{
-					if ((g_xpSaver.integer & XPSF_WIPE_DUP_GUID))
-					{
-						trap_DropClient(clientNum, "Bad GUID: Duplicate etkey.", 0);
-					}
-					else
-					{
-						return "Bad GUID: Duplicate etkey.";
-					}
+					return "Bad GUID: Duplicate etkey.";
 				}
 			}
 		}
@@ -2440,7 +2427,27 @@ char *ClientConnect(int clientNum, qboolean firstTime, qboolean isBot)
 	}
 	else
 	{
-		G_ReadSessionData(client);
+		// read the session data, or initialize a fresh session
+		// if the stored session belongs to a different client
+		if (!G_ReadSessionData(client))
+		{
+			G_InitSessionData(client, userinfo);
+
+#ifdef FEATURE_XPSAVE
+			// session restore failed, but DB-backed modes should still load
+			// their persisted XP so we don't start at zero and overwrite the row
+			if (g_gametype.integer == GT_WOLF_CAMPAIGN ||
+			    (g_xpSave.integer && (g_gametype.integer == GT_WOLF || g_gametype.integer == GT_WOLF_MAPVOTE)))
+			{
+				G_XPSave_Load(client);
+
+				for (i = 0; i < SK_NUM_SKILLS; i++)
+				{
+					G_SetPlayerSkill(client, i);
+				}
+			}
+#endif
+		}
 	}
 
 	// GeoIP
@@ -2565,14 +2572,15 @@ char *ClientConnect(int clientNum, qboolean firstTime, qboolean isBot)
 	if (g_skillRating.integer)
 	{
 		G_SkillRatingGetClientRating(client);
-		G_CalcRank(client);
 	}
 #endif
 
-#ifdef FEATURE_PRESTIGE
-	if (g_prestige.integer && g_gametype.integer != GT_WOLF_CAMPAIGN && g_gametype.integer != GT_WOLF_STOPWATCH && g_gametype.integer != GT_WOLF_LMS)
+#ifdef FEATURE_XPSAVE
+	if (firstTime &&
+	    (g_gametype.integer == GT_WOLF_CAMPAIGN ||
+	     (g_xpSave.integer && (g_gametype.integer == GT_WOLF || g_gametype.integer == GT_WOLF_MAPVOTE))))
 	{
-		G_GetClientPrestige(client);
+		G_XPSave_Load(client);
 
 		for (i = 0; i < SK_NUM_SKILLS; i++)
 		{
@@ -2580,41 +2588,6 @@ char *ClientConnect(int clientNum, qboolean firstTime, qboolean isBot)
 		}
 	}
 #endif
-
-	if (
-		firstTime &&
-		(g_xpSaver.integer & XPSF_ENABLE) && (
-			(g_gametype.integer == GT_WOLF_CAMPAIGN) ||
-			(g_gametype.integer == GT_WOLF_STOPWATCH && !(g_xpSaver.integer & XPSF_DISABLE_STOPWATCH)) ||
-			(g_gametype.integer == GT_WOLF_MAPVOTE || g_gametype.integer == GT_WOLF)
-			)
-		)
-	{
-		G_XPSaver_Load(client);
-
-		for (i = 0; i < SK_NUM_SKILLS; i++)
-		{
-			G_SetPlayerSkill(client, i);
-		}
-	}
-
-	if (
-		!firstTime &&
-		(g_xpSaver.integer & XPSF_ENABLE) && (
-			(g_gametype.integer == GT_WOLF_CAMPAIGN) ||
-			((g_gametype.integer == GT_WOLF_STOPWATCH) && !(g_xpSaver.integer & XPSF_DISABLE_STOPWATCH)) ||
-			(g_gametype.integer == GT_WOLF_MAPVOTE) ||
-			(g_gametype.integer == GT_WOLF)
-			)
-		)
-	{
-		G_XPSaver_Load(client);
-
-		for (i = 0; i < SK_NUM_SKILLS; i++)
-		{
-			G_SetPlayerSkill(client, i);
-		}
-	}
 
 	ClientUserinfoChanged(clientNum);
 
@@ -3560,25 +3533,14 @@ void ClientDisconnect(int clientNum)
 	}
 #endif
 
-#ifdef FEATURE_PRESTIGE
-	if (g_prestige.integer && !level.intermissiontime)
+#ifdef FEATURE_XPSAVE
+	if (!level.intermissiontime &&
+	    (g_gametype.integer == GT_WOLF_CAMPAIGN ||
+	     (g_xpSave.integer && (g_gametype.integer == GT_WOLF || g_gametype.integer == GT_WOLF_MAPVOTE))))
 	{
-		G_SetClientPrestige(ent->client, qfalse);
+		G_XPSave_Store(ent->client);
 	}
 #endif
-
-	if (
-		(g_xpSaver.integer & XPSF_ENABLE) &&
-		!level.intermissiontime && (
-			(g_gametype.integer == GT_WOLF_CAMPAIGN) ||
-			((g_gametype.integer == GT_WOLF_STOPWATCH) && !(g_xpSaver.integer & XPSF_DISABLE_STOPWATCH)) ||
-			(g_gametype.integer == GT_WOLF_MAPVOTE) ||
-			(g_gametype.integer == GT_WOLF)
-			)
-		)
-	{
-		G_XPSaver_Store(ent->client);
-	}
 
 #ifdef FEATURE_LUA
 	// LUA API callbacks

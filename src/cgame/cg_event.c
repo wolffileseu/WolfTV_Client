@@ -175,6 +175,47 @@ static ID_INLINE void CG_ColorObituaryEntName(clientInfo_t *ci, vec4_t color, ch
 }
 
 /**
+ * @brief CG_CheckPopupMessageObituaryFilter
+ * @param[in] ca attacker
+ * @param[in] ci target
+ * @param[in] style popupmessage style option
+ * @return true if the filter is on and reach condition, otherwise false
+ */
+static qboolean CG_CheckPopupMessageObituaryFilter(clientInfo_t *ca, clientInfo_t *ci, int style)
+{
+	if (!ca)
+	{
+		return qfalse;
+	}
+
+	// discard all enemy obituaries (kill, team kill, selfkill)
+	if (style & POPUP_FILTER_ENEMY && ca->team != cg.snap->ps.teamNum)
+	{
+		return qtrue;
+	}
+
+	// discard all team obituaries but self (kill, team kill, selfkill)
+	if (style & POPUP_FILTER_OWN_TEAM && ca->team == cg.snap->ps.teamNum && ca->clientNum != cg.snap->ps.clientNum)
+	{
+		return qtrue;
+	}
+
+	// discard all self obituaries, (kill, kill by, team kill, selfkill)
+	if (style & POPUP_FILTER_SELF && (ca->clientNum == cg.snap->ps.clientNum || ci->clientNum == cg.snap->ps.clientNum))
+	{
+		return qtrue;
+	}
+
+	// discard all self kill message (from enemy / own team / self)
+	if (style & POPUP_FILTER_SUICIDE && ca->clientNum == ci->clientNum)
+	{
+		return qtrue;
+	}
+
+	return qfalse;
+}
+
+/**
  * @brief CG_Obituary
  * @param[in] ent
  * @todo FIXME: ... some MODs are not caught - check all!
@@ -278,11 +319,24 @@ static void CG_Obituary(entityState_t *ent)
 		}
 	}
 
-	for (i = 0; i < 3; ++i)
+	// Add the self-kill icon once per obituary event, not once per
+	// visible popupmessages stack.
+	if (attacker == target && attacker == cg.snap->ps.clientNum && mod != MOD_SUICIDE)
 	{
-		hudComponent_t *pmComp = (hudComponent_t *)((byte *)&CG_GetActiveHUD()->popupmessages + i * sizeof(hudComponent_t));
+		CG_Hud_IconFeed_Add(CG_HUD_ICONFEED_KILL_SELF);
+	}
 
-		if (!pmComp->visible)
+	for (i = 0; i < NUM_PM_STACK; ++i)
+	{
+		hudComponent_t *pmComp = CG_GetPopupMessageComponent(CG_GetActiveHUD(), i);
+
+		// comp not available, skip it
+		if (!pmComp || !pmComp->visible)
+		{
+			continue;
+		}
+
+		if (CG_CheckPopupMessageObituaryFilter(ca, ci, pmComp->style))
 		{
 			continue;
 		}
@@ -306,11 +360,6 @@ static void CG_Obituary(entityState_t *ent)
 		else if (attacker == target)
 		{
 			message = GetMODTableData(mod)->obituarySelfKillMessage;
-			// Suppress the self-kill iconfeed for explicit /kill suicides.
-			if (attacker == cg.snap->ps.clientNum && mod != MOD_SUICIDE)
-			{
-				CG_Hud_IconFeed_Add(CG_HUD_ICONFEED_KILL_SELF);
-			}
 		}
 
 		if (message)
@@ -2271,24 +2320,36 @@ void CG_EntityEvent(centity_t *cent, vec3_t position)
 		if (es->number == cg.snap->ps.clientNum)
 		{
 			cg.predictedPlayerState.weapAnim = ((cg.predictedPlayerState.weapAnim & ANIM_TOGGLEBIT) ^ ANIM_TOGGLEBIT) | PM_IdleAnimForWeapon(es->weapon);
-			cent->overheatTime               = cg.time;     // used to make the barrels smoke when overheated
 		}
 
 		if (BG_PlayerMounted(es->eFlags))
 		{
+			centity_t *ent = CG_FindAttachedMountedWeapon(&cg_entities[es->number]);
+
+			// cannot find mounted entity, use player one
+			if (!ent)
+			{
+				ent = cent;
+			}
+
 			if ((es->eFlags & EF_MOUNTEDTANK) && IS_MOUNTED_TANK_BROWNING(es->number))
 			{
-				trap_S_StartSoundVControl(NULL, es->number, CHAN_AUTO, cgs.media.hWeaponHeatSnd_2, 255);
+				trap_S_StartSoundVControl(NULL, ent - cg_entities, CHAN_AUTO, cgs.media.hWeaponHeatSnd_2, 255);
 			}
 			else
 			{
-				trap_S_StartSoundVControl(NULL, es->number, CHAN_AUTO, cgs.media.hWeaponHeatSnd, 255);
+				trap_S_StartSoundVControl(NULL, ent - cg_entities, CHAN_AUTO, cgs.media.hWeaponHeatSnd, 255);
 			}
+
+			ent->overheatTime = cg.time;   // used to make the barrels smoke when overheated
 		}
 		else if (cg_weapons[es->weapon].overheatSound)
 		{
 			trap_S_StartSound(NULL, es->number, CHAN_AUTO, cg_weapons[es->weapon].overheatSound);
+
+			cent->overheatTime = cg.time;   // used to make the barrels smoke when overheated
 		}
+
 		break;
 	case EV_SPINUP:
 		trap_S_StartSound(NULL, es->number, CHAN_AUTO, cg_weapons[es->weapon].spinupSound);
@@ -3047,7 +3108,8 @@ void CG_CheckEvents(centity_t *cent)
 {
 	int i, event;
 
-	if (cent->currentState.eType == ET_EBS_SHOUTCAST)
+	if (cent->currentState.eType == ET_EBS_SHOUTCAST ||
+	    cent->currentState.eType == ET_EBS_FIRETEAM)
 	{
 		return;
 	}

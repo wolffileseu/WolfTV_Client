@@ -152,7 +152,7 @@ jobs:
           if-no-files-found: error
 
   osx-mod:
-    runs-on: macos-14
+    runs-on: macos-15
     needs: pre-build
     steps:
       - uses: actions/checkout@v4
@@ -345,7 +345,17 @@ jobs:
   # This step also generates the final packages for 32 bit lnx.
   mod-merger:
     runs-on: ubuntu-24.04
-    needs: [ pre-build, lnx64-mod, lnx32-mod, osx-mod, win-mod, win64-mod, lnx-aarch64-mod, android-mod ]
+    needs:
+      [
+        pre-build,
+        lnx64-mod,
+        lnx32-mod,
+        osx-mod,
+        win-mod,
+        win64-mod,
+        lnx-aarch64-mod,
+        android-mod,
+      ]
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -403,7 +413,7 @@ jobs:
   # Generate the final packages for Lnx, macOS, Windows and Android
   lnx64:
     runs-on: ubuntu-24.04
-    needs: [ pre-build, mod-merger ]
+    needs: [pre-build, mod-merger]
     env:
       CI_ETL_DESCRIBE: ${{needs.pre-build.outputs.describe}}
       CI_ETL_TAG: ${{needs.pre-build.outputs.tag}}
@@ -544,7 +554,7 @@ jobs:
           if-no-files-found: error
 
   osx:
-    runs-on: macos-14
+    runs-on: macos-15
     needs: [pre-build, mod-merger]
     env:
       CI_ETL_DESCRIBE: ${{needs.pre-build.outputs.describe}}
@@ -750,7 +760,7 @@ jobs:
       CI_ETL_DESCRIBE: ${{needs.pre-build.outputs.describe}}
       CI_ETL_TAG: ${{needs.pre-build.outputs.tag}}
       CI_ETL_UID: ${{needs.pre-build.outputs.uid}}
-    needs: [ pre-build, mod-merger ]
+    needs: [pre-build, mod-merger]
     container:
       image: etlegacy/android-build
     steps:

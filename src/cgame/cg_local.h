@@ -620,9 +620,6 @@ typedef struct
 	// skill rating
 	float rating;
 #endif
-#ifdef FEATURE_PRESTIGE
-	int prestige;
-#endif
 } score_t;
 
 /**
@@ -663,9 +660,6 @@ typedef struct clientInfo_s
 	int medals[SK_NUM_SKILLS];
 	int skill[SK_NUM_SKILLS];
 	int skillpoints[SK_NUM_SKILLS];      ///< filled OOB by +wstats
-#ifdef FEATURE_PRESTIGE
-	int deltaskillpoints[SK_NUM_SKILLS];
-#endif
 
 	int disguiseClientNum;
 
@@ -673,6 +667,7 @@ typedef struct clientInfo_s
 	int secondaryweapon;
 	int latchedweapon;
 	int latchedsecondaryweapon;
+	int currentWeapon;
 
 	int refStatus;
 	int shoutcaster;
@@ -711,9 +706,6 @@ typedef struct clientInfo_s
 	float deltaRating;
 #endif
 
-#ifdef FEATURE_PRESTIGE
-	int prestige;
-#endif
 	int ammo;
 	int ammoclip;
 #ifdef FEATURE_MULTIVIEW
@@ -1200,7 +1192,7 @@ typedef struct
 	int physicsTime;                        ///< either cg.snap->time or cg.nextSnap->time
 
 	int timelimitWarnings;                  ///< 5 min, 1 min, overtime
-	int ownWaveTicktockLastReinfTime;      ///< last own reinforcement time seen for one-shot ticktock warning
+	int ownWaveWarningLastReinfTime;        ///< last own reinforcement time seen for one-shot reinforcement warning
 
 	qboolean mapRestart;                    ///< set on a map restart to set back the weapon
 
@@ -1353,6 +1345,7 @@ typedef struct
 	int grenLastTime;
 	int lastBeingRevivedTime;
 	int lastReviveTime;
+	qboolean spawnInvulnerability;
 
 	int switchbackWeapon;
 	int lastFiredWeapon;
@@ -1586,7 +1579,7 @@ typedef struct
 	int redFlagCounter;
 	int blueFlagCounter;
 
-#if defined(FEATURE_RATING) || defined(FEATURE_PRESTIGE)
+#if defined(FEATURE_RATING)
 	// scoreboard
 	int scoresDownTime;
 	int scoreToggleTime;
@@ -1600,10 +1593,6 @@ typedef struct
 	float rating[MAX_CLIENTS];
 	float axisProb;
 	float alliesProb;
-#endif
-
-#ifdef FEATURE_PRESTIGE
-	int prestige[MAX_CLIENTS];
 #endif
 
 	// banner printing
@@ -1881,10 +1870,7 @@ typedef struct
 	sfxHandle_t countFight;
 	sfxHandle_t countPrepare;
 	sfxHandle_t goatAxis;
-	sfxHandle_t reinforceTickSound;
-	sfxHandle_t reinforceTockSound;
-	sfxHandle_t reinforceTickLoudSound;
-	sfxHandle_t reinforceTockLoudSound;
+	sfxHandle_t reinforceWarningSound;
 
 	// hitsounds
 	sfxHandle_t headShot;
@@ -1940,9 +1926,6 @@ typedef struct
 	qhandle_t ccAmmoIcon;
 	qhandle_t ccVoiceChatShader;
 	qhandle_t ccVoiceChatOrangeShader;
-#ifdef FEATURE_PRESTIGE
-	qhandle_t prestigePics[3];
-#endif
 	qhandle_t ccMortarHit;
 	qhandle_t ccMortarTarget;
 	qhandle_t mortarTarget;
@@ -2227,14 +2210,18 @@ enum
 	POPUP_SWAP_VICTIM_KILLER = BIT(8),
 	POPUP_FORCE_COLORS       = BIT(9),
 	POPUP_SCROLL_DOWN        = BIT(10),
+	POPUP_FILTER_ANNOUNCE    = BIT(11),
+	POPUP_FILTER_ENEMY       = BIT(12),
+	POPUP_FILTER_OWN_TEAM    = BIT(13),
+	POPUP_FILTER_SELF        = BIT(14),
+	POPUP_FILTER_SUICIDE     = BIT(15),
 };
 
 // Big popup filters
 enum
 {
-	POPUP_BIG_FILTER_SKILL    = BIT(0),
-	POPUP_BIG_FILTER_RANK     = BIT(1),
-	POPUP_BIG_FILTER_PRESTIGE = BIT(2),
+	POPUP_BIG_FILTER_SKILL = BIT(0),
+	POPUP_BIG_FILTER_RANK  = BIT(1),
 };
 
 // Popup XP Gain
@@ -2379,14 +2366,10 @@ typedef struct
 	float lastZ;
 } clientLocation_t;
 
-#if defined(FEATURE_RATING) && defined(FEATURE_PRESTIGE)
-#define NUM_ENDGAME_AWARDS     23   ///< total number of endgame awards
-#else
-#if defined(FEATURE_RATING) || defined(FEATURE_PRESTIGE)
+#if defined(FEATURE_RATING)
 #define NUM_ENDGAME_AWARDS     22   ///< total number of endgame awards
 #else
 #define NUM_ENDGAME_AWARDS     21   ///< total number of endgame awards
-#endif
 #endif
 #define NUMSHOW_ENDGAME_AWARDS 14   ///< number of awards to display that will fit on screen
 
@@ -2726,9 +2709,6 @@ typedef struct cgs_s
 #ifdef FEATURE_RATING
 	qboolean dbSkillRatingReceived;
 #endif
-#ifdef FEATURE_PRESTIGE
-	qboolean dbPrestigeReceived;
-#endif
 	qboolean dbWeaponStatsReceived;
 	qboolean dbLastScoreReceived;
 	qboolean dbAwardsParsed;
@@ -2797,18 +2777,18 @@ typedef struct cgs_s
 	qboolean dbMapMultiVote;
 	int dbMapVotedFor[3];
 	sortedVotedMapByTotal_s dbSortedVotedMapsByTotal[MAX_VOTE_MAPS];
-	int mapVoteMapX;
-	int mapVoteMapY;
 
 	int fixedphysics;
 	int fixedphysicsfps;
 	int pronedelay;
+#ifdef FEATURE_XPSAVE
+	int xpSaveResetValue;
+	int xpSaveResetThreshold;
+	int xpSaveResetMode;
+#endif
 #ifdef FEATURE_RATING
 	int skillRating;
 	float mapProb;
-#endif
-#ifdef FEATURE_PRESTIGE
-	int prestige;
 #endif
 #ifdef FEATURE_MULTIVIEW
 	int mvAllowed;
@@ -2848,8 +2828,8 @@ enum
 // reinforcement/spawn timer flags
 enum
 {
-	REINFORCEMENT_TIMER_DOUBLE_DIGITS  = BIT(0),
-	REINFORCEMENT_TIMER_COLOR_GRADIENT = BIT(1),
+	REINFORCEMENT_TIMER_DOUBLE_DIGITS     = BIT(0),
+	REINFORCEMENT_TIMER_REINFORCE_WARNING = BIT(1),
 };
 
 // crosshairs flags
@@ -2868,8 +2848,7 @@ enum
 {
 	CROSSHAIR_BAR_CLASS         = BIT(0),
 	CROSSHAIR_BAR_RANK          = BIT(1),
-	CROSSHAIR_BAR_PRESTIGE      = BIT(2),
-	CROSSHAIR_BAR_DYNAMIC_COLOR = BIT(3),
+	CROSSHAIR_BAR_DYNAMIC_COLOR = BIT(2),
 };
 
 // projectile spawn effects at destination
@@ -2924,6 +2903,11 @@ void CG_EventHandling(int type, qboolean fForced);
 int CG_RoundTime(qtime_t *qtime);
 qboolean CG_IsDemoVersionBelow(int major, int minor, int patch);
 
+#define NOISE_BANNER_TEXT "Iaculatores coniunctis: incesserit servitium castrensi post velut et deinde virgae."
+#define NOISE_CENTER_TEXT "Insulari sufficiente postulatus aut nullo delatus hostiles iniecto aut suos."
+#define NOISE_OBJECTIVE_TEXT "You are near an amazing place and everyone envy you."
+#define NOISE_VOTE_TEXT "Do you want cast a vote ?"
+
 void CG_HudEditor_Cleanup();
 
 qboolean CG_GetTag(int clientNum, const char *tagname, orientation_t *orientation);
@@ -2958,6 +2942,19 @@ void CG_DrawSkyBoxPortal(qboolean fLocalView);
 void CG_Letterbox(float xsize, float ysize, qboolean center);
 
 void CG_DrawLine(const vec3_t start, const vec3_t end, float width, const vec4_t color, qhandle_t shader);
+
+void CG_DrawChatLines(float chatPosX,
+                      float chatPosY,
+                      float chatWidth,
+                      int chatHeight,
+                      float lineHeight,
+                      float scale,
+                      float colorAlpha,
+                      float colorBgAlpha,
+                      int styleText,
+                      qboolean showFlag,
+                      qboolean fadeOut,
+                      qboolean fullLineBg);
 
 void CG_SetupDlightstyles(void);
 
@@ -3030,6 +3027,7 @@ void CG_InitStatsDebug(void);
 void CG_StatsDebugAddText(const char *text);
 void CG_DrawDebugArtillery(centity_t *cent);
 
+void CG_ComputeFPS(void);
 void CG_AddLagometerFrameInfo(void);
 void CG_AddLagometerSnapshotInfo(snapshot_t *snap);
 void CG_CenterPrint(const char *str);
@@ -3150,6 +3148,7 @@ qboolean CG_AddLinkedEntity(centity_t *cent, qboolean ignoreframe, int atTime);
 void CG_PositionEntityOnTag(refEntity_t *entity, const refEntity_t *parent, const char *tagName, int startIndex, vec3_t *offset);
 void CG_PositionRotatedEntityOnTag(refEntity_t *entity, const refEntity_t *parent, const char *tagName);
 void CG_EBS_Shoutcast(centity_t *cent);
+void CG_EBS_Fireteam(centity_t *cent);
 
 // cg_weapons_io.c
 void CG_RegisterWeapon(int weaponNum, qboolean force);
@@ -3187,6 +3186,7 @@ void CG_MG42EFX(centity_t *cent);
 void CG_MortarEFX(centity_t *cent);
 
 void CG_MissileHitPlayer(int entityNum, int weapon, vec3_t origin, vec3_t dir, int fleshEntityNum);
+centity_t *CG_FindAttachedMountedWeapon(centity_t *cent);
 qboolean CG_CalcMuzzlePoint(int entityNum, vec3_t muzzle);
 void CG_Bullet(int weapon, vec3_t end, int sourceEntityNum, int targetEntityNum);
 
@@ -3883,11 +3883,6 @@ void CG_LimboPanel_RenderMedal(panel_button_t *button);
 void CG_LimboPanel_RenderCounter(panel_button_t *button);
 void CG_LimboPanelRenderText_NoLMS(panel_button_t *button);
 void CG_LimboPanelRenderText_SkillsText(panel_button_t *button);
-#ifdef FEATURE_PRESTIGE
-void CG_LimboPanel_RenderPrestige(panel_button_t *button);
-void CG_LimboPanel_RenderPrestigeIcon(panel_button_t *button);
-void CG_LimboPanel_Prestige_Draw(panel_button_t *button);
-#endif
 
 void CG_LimboPanel_NameEditFinish(panel_button_t *button);
 
@@ -3987,16 +3982,14 @@ void CG_Debriefing_VoteNowButton_Draw(panel_button_t *button);
 void CG_Debriefing_NextButton_Draw(panel_button_t *button);
 void CG_Debriefing_ChatButton_Draw(panel_button_t *button);
 void CG_Debriefing_ReadyButton_Draw(panel_button_t *button);
-#ifdef FEATURE_PRESTIGE
-void CG_Debriefing_PrestigeButton_Draw(panel_button_t *button);
-#endif
 qboolean CG_Debriefing_ChatButton_KeyDown(panel_button_t *button, int key);
 qboolean CG_Debriefing_ReadyButton_KeyDown(panel_button_t *button, int key);
 qboolean CG_Debriefing_QCButton_KeyDown(panel_button_t *button, int key);
 qboolean CG_Debriefing_PanelButton_KeyDown(panel_button_t *button, int key);
 qboolean CG_Debriefing_NextButton_KeyDown(panel_button_t *button, int key);
-#ifdef FEATURE_PRESTIGE
-qboolean CG_Debriefing_PrestigeButton_KeyDown(panel_button_t *button, int key);
+#ifdef FEATURE_XPSAVE
+qboolean CG_Debriefing_XPSaveResetButton_KeyDown(panel_button_t *button, int key);
+void CG_Debriefing_XPSaveResetButton_Draw(panel_button_t *button);
 #endif
 
 void CG_PanelButtonsRender_Button_Ext(rectDef_t *r, const char *text);
@@ -4012,10 +4005,6 @@ void CG_Debriefing_PlayerSR_Draw(panel_button_t *button);
 void CG_Debriefing_PlayerACC_Draw(panel_button_t *button);
 void CG_Debriefing_PlayerHS_Draw(panel_button_t *button);
 void CG_Debriefing_PlayerSkills_Draw(panel_button_t *button);
-#ifdef FEATURE_PRESTIGE
-void CG_Debriefing_PlayerPrestige_Draw(panel_button_t *button);
-void CG_Debriefing_PlayerPrestige_Note(panel_button_t *button);
-#endif
 void CG_Debriefing_PlayerHitRegions_Draw(panel_button_t *button);
 
 void CG_DebriefingPlayerWeaponStats_Draw(panel_button_t *button);
@@ -4045,9 +4034,6 @@ void CG_Debriefing_ParsePlayerKillsDeaths(qboolean secondPart);
 void CG_Debriefing_ParsePlayerTime(void);
 void CG_Debriefing_ParseAwards(void);
 void CG_Debriefing_ParseSkillRating(void);
-#ifdef FEATURE_PRESTIGE
-void CG_Debriefing_ParsePrestige(void);
-#endif
 
 void CG_TeamDebriefingTeamSkillXP_Draw(panel_button_t *button);
 
@@ -4181,6 +4167,8 @@ typedef struct
  */
 #define HUD_COMPONENTS_NUM 63
 
+#define NUM_PM_STACK 4 ///< Number of popup message stacks, drives the popupmessages[] array size
+
 typedef struct hudComponent_s
 {
 	rectDef_t location; ///< This used runtime to actually draw the component
@@ -4229,29 +4217,27 @@ typedef struct hudStructure_s
 	char parent[MAX_QPATH];
 	qboolean isEditable;
 
+	// 1
 	hudComponent_t compass;
 	hudComponent_t staminabar;
 	hudComponent_t breathbar;
 	hudComponent_t healthbar;
 	hudComponent_t weaponchargebar;
+	hudComponent_t clipbar;
 	hudComponent_t healthtext;
 	hudComponent_t xptext;
 	hudComponent_t ranktext;
-	hudComponent_t statsdisplay;
 	// 10
+	hudComponent_t statsdisplay;
 	hudComponent_t weaponheatbar;
 	hudComponent_t weaponicon;
 	hudComponent_t weaponammo;
-	hudComponent_t clipbar;
 	hudComponent_t fireteam;
-	hudComponent_t popupmessages;
-	hudComponent_t popupmessages2;
-	hudComponent_t popupmessages3;
-	hudComponent_t popupmessages4;
+	hudComponent_t popupmessages[NUM_PM_STACK];
 	hudComponent_t powerups;
+	// 20
 	hudComponent_t objectives;
 	hudComponent_t hudhead;
-	// 20
 	hudComponent_t cursorhints;
 	hudComponent_t cursorhintsbar;
 	hudComponent_t cursorhintstext;
@@ -4259,10 +4245,10 @@ typedef struct hudStructure_s
 	hudComponent_t livesleft;
 	hudComponent_t roundtimer;
 	hudComponent_t reinforcement;
+	// 30
 	hudComponent_t spawntimer;
 	hudComponent_t localtime;
 	hudComponent_t votetext;
-	// 30
 	hudComponent_t spectatortext;
 	hudComponent_t limbotext;
 	hudComponent_t followtext;
@@ -4270,10 +4256,10 @@ typedef struct hudStructure_s
 	hudComponent_t missilecamera;
 	hudComponent_t sprinttext;
 	hudComponent_t breathtext;
+	// 40
 	hudComponent_t weaponchargetext;
 	hudComponent_t fps;
 	hudComponent_t snapshot;
-	// 40
 	hudComponent_t ping;
 	hudComponent_t speed;
 	hudComponent_t lagometer;
@@ -4282,9 +4268,9 @@ typedef struct hudStructure_s
 	hudComponent_t spectatorstatus;
 	hudComponent_t pmitemsbig;
 	hudComponent_t warmuptitle;
+	// 50
 	hudComponent_t warmuptext;
 	hudComponent_t objectivetext;
-	// 50
 	hudComponent_t centerprint;
 	hudComponent_t banner;
 	hudComponent_t crosshair;
@@ -4304,7 +4290,7 @@ typedef struct hudStructure_s
 
 #define MAXHUDS 32
 #define MAXSTYLES 24
-#define CURRENT_HUD_JSON_VERSION 7
+#define CURRENT_HUD_JSON_VERSION 9
 #define DEFAULTHUD "ETmain"
 
 typedef struct
@@ -4347,6 +4333,9 @@ hudStucture_t *CG_ReadSingleHudJsonFile(const char *filename);
 qboolean CG_WriteHudsToFile();
 qboolean CG_TryReadHudFromFile(const char *filename, qboolean isEditable);
 void CG_ReadHudsFromFile(void);
+
+// cg_popupmessages.c
+hudComponent_t *CG_GetPopupMessageComponent(hudStucture_t *hud, int stackNum);
 
 // cg_customcrosshair.c
 void CG_DrawCustomCrosshair(qboolean withSpread);
@@ -4450,8 +4439,14 @@ extern const hudComponentMembersFields_t hudComponentMembersFields[];
  * @brief Using the stringizing operator to save typing...
  */
 #define HUDF(x) # x, offsetof(hudStucture_t, x), qfalse
-extern const hudComponentFields_t hudComponentFields[];
 
+/**
+ * @brief Using the stringizing operator to save typing
+ * with array field. The index start at 1 to use proper
+ * numbering for user but is still minus 1 for index array
+ */
+#define HUDF_ARR(x, i) #x#i, offsetof(hudStucture_t, x[i - 1]), qfalse
+extern const hudComponentFields_t hudComponentFields[];
 
 void CG_DrawCompText(hudComponent_t *comp, const char *str, vec4_t color, int fontStyle, fontHelper_t *font);
 void CG_DrawCompMultilineText(hudComponent_t *comp, const char *str, vec4_t color, int align, int fontStyle, fontHelper_t *font);
@@ -4477,5 +4472,10 @@ float CG_ComputeScale(hudComponent_t *comp /*, float height, float scale, fontHe
 
 void CG_DrawCursor(float x, float y);
 
+qhandle_t CG_GetTeamFlag(team_t team);
+
+char *CG_GetClientNameString(int clientNum, qboolean isFullcolor);
+
 void CG_DemoBackwardsCompatInit();
+
 #endif // #ifndef INCLUDE_CG_LOCAL_H

@@ -60,11 +60,11 @@ static void CG_ResetEntity(centity_t *cent)
 	if (cent->currentState.eType == ET_PLAYER)
 	{
 		CG_ResetPlayerEntity(cent);
+		cent->overheatTime = 0;
 	}
 
 	// reset a bunch of extra stuff
-	cent->firedTime    = 0;
-	cent->overheatTime = 0;
+	cent->firedTime = 0;
 
 	cent->miscTime  = 0;
 	cent->soundTime = 0;
@@ -88,7 +88,8 @@ static void CG_ResetEntity(centity_t *cent)
  */
 static void CG_TransitionEntity(centity_t *cent)
 {
-	if (cent->nextState.eType == ET_EBS_SHOUTCAST)
+	if (cent->nextState.eType == ET_EBS_SHOUTCAST ||
+	    cent->nextState.eType == ET_EBS_FIRETEAM)
 	{
 		if (!memcmp(&cent->currentState, &cent->nextState, sizeof(entityState_t)))
 		{
@@ -97,7 +98,15 @@ static void CG_TransitionEntity(centity_t *cent)
 
 		cent->currentState = cent->nextState;
 
-		CG_EBS_Shoutcast(cent);
+		if (cent->nextState.eType == ET_EBS_SHOUTCAST)
+		{
+			CG_EBS_Shoutcast(cent);
+		}
+		else
+		{
+			CG_EBS_Fireteam(cent);
+		}
+
 		return;
 	}
 

@@ -300,17 +300,9 @@ void CG_objectivesUp_f(void)
  */
 void CG_ScoresDown_f(void)
 {
-#if defined(FEATURE_RATING) || defined(FEATURE_PRESTIGE)
-	if (
 #if defined(FEATURE_RATING)
+	if (
 		cgs.skillRating
-#endif
-#if defined(FEATURE_RATING) && defined(FEATURE_PRESTIGE)
-		||
-#endif
-#if defined(FEATURE_PRESTIGE)
-		cgs.prestige
-#endif
 		)
 	{
 		if (!cg.showScores && cg.scoresDownTime + 250 > cg.time && cg.scoreToggleTime < (cg.time - 500))
@@ -329,17 +321,10 @@ void CG_ScoresDown_f(void)
 			}
 #endif
 
-#ifdef FEATURE_PRESTIGE
-			if (cgs.prestige && sb == SCOREBOARD_PR && (cgs.gametype == GT_WOLF_STOPWATCH || cgs.gametype == GT_WOLF_LMS || cgs.gametype == GT_WOLF_CAMPAIGN))
-			{
-				sb += 1;
-			}
-#else
 			if (sb == SCOREBOARD_PR)
 			{
 				sb += 1;
 			}
-#endif
 			// cycle scoreboard type with a quick tap of +scores
 			if (sb < SCOREBOARD_XP || sb > SCOREBOARD_PR)
 			{
@@ -1290,6 +1275,25 @@ void CG_ForceTapOut_f(void)
 }
 
 /**
+ * @brief Client-side handler for the /kill command.
+ */
+static void CG_Kill_f(void)
+{
+	if (cg.demoPlayback || !cg.snap || (cg.snap->ps.pm_flags & PMF_FOLLOW))
+	{
+		return;
+	}
+
+	if (cgs.gamestate == GS_PLAYING && !cg_allowSelfKillSpawnProtection.integer && cg.spawnInvulnerability && cg.snap->ps.powerups[PW_INVULNERABLE] > cg.time)
+	{
+		CG_CenterPrint("You are invulnerable - ^3/kill^7 is disabled.");
+		return;
+	}
+
+	trap_SendClientCommand("kill");
+}
+
+/**
  * @brief Shows a popup message.
  */
 static void CG_CPM_f(void)
@@ -1734,9 +1738,12 @@ static void CG_WriteHuds_f(void)
 
 static void CG_ShareTimer_f(void)
 {
-	qtime_t ct;
-	char    *cmd, *stChar, text[MAX_SAY_TEXT];
-	int     st, limboTime, nextSpawn;
+	qtime_t    ct;
+	char       *cmd, *stChar, text[MAX_SAY_TEXT];
+	int        st, limboTime, nextSpawn;
+	qboolean   noLocation;
+	const char *arg;
+	arg    = CG_Argv(0);
 	stChar = CG_SpawnTimerText(qfalse);
 
 	if (stChar == NULL)
@@ -1744,9 +1751,10 @@ static void CG_ShareTimer_f(void)
 		return;
 	}
 
-	cmd       = !Q_stricmp(CG_Argv(0), "sharetimer") ? "say_team" : "say_buddy";
-	st        = Q_atoi(stChar);
-	limboTime = (cgs.clientinfo[cg.snap->ps.clientNum].team == TEAM_AXIS ? cg_bluelimbotime.integer : cg_redlimbotime.integer) / 1000;
+	cmd        = !Q_stricmpn(arg, "sharetimer_buddy", 16) ? "say_buddy" : "say_team";
+	noLocation = !(Q_stricmp(arg + strlen(arg) - 2, "NL"));
+	st         = Q_atoi(stChar);
+	limboTime  = (cgs.clientinfo[cg.snap->ps.clientNum].team == TEAM_AXIS ? cg_bluelimbotime.integer : cg_redlimbotime.integer) / 1000;
 	CG_RoundTime(&ct);
 	nextSpawn = MOD(ct.tm_sec - st, 60);
 
@@ -1769,11 +1777,11 @@ static void CG_ShareTimer_f(void)
 		{
 			Q_strncpyz(text, Q_StrReplace(text, enemyLimbotimeText, va("%02i", limboTime)), sizeof(text));
 		}
-		trap_SendConsoleCommand(va("%s %s\n", cmd, text));
+		trap_SendConsoleCommand(va("%s %s%s\n", cmd, noLocation ? "[nol]" : "", text));
 	}
 	else
 	{
-		trap_SendConsoleCommand(va("%s Enemy spawns every %02i seconds: next at %02i\n", cmd, limboTime, nextSpawn));
+		trap_SendConsoleCommand(va("%s %sEnemy spawns every %02i seconds: next at %02i\n", cmd, noLocation ? "[nol]" : "", limboTime, nextSpawn));
 	}
 
 }
@@ -2213,7 +2221,7 @@ static void CG_Camera_f(void)
 	}
 
 	// FIXME: maybe allow playback for shoutcasters? -- Enabled when actually ready..
-	if (!cgs.sv_cheats)
+	if (!cgs.sv_cheats && !cg.demoPlayback)
 	{
 		CG_Printf("^1camera is cheat protected\n");
 		return;
@@ -3577,6 +3585,7 @@ static consoleCommand_t commands[] =
 	{ "undoSpeaker",            CG_UndoSpeaker_f             },
 	{ "cpm",                    CG_CPM_f                     },
 	{ "forcetapout",            CG_ForceTapOut_f             },
+	{ "kill",                   CG_Kill_f                    },
 	{ "timerSet",               CG_TimerSet_f                },
 	{ "timerReset",             CG_TimerReset_f              },
 	{ "resetTimer",             CG_TimerReset_f              }, // keep ETPro compatibility
@@ -3587,6 +3596,8 @@ static consoleCommand_t commands[] =
 	{ "writeHuds",              CG_WriteHuds_f               },
 	{ "sharetimer",             CG_ShareTimer_f              },
 	{ "sharetimer_buddy",       CG_ShareTimer_f              },
+	{ "sharetimerNL",           CG_ShareTimer_f              },
+	{ "sharetimer_buddyNL",     CG_ShareTimer_f              },
 #ifdef FEATURE_EDV
 	{ "+freecam_turnleft",      CG_FreecamTurnLeftDown_f     },
 	{ "-freecam_turnleft",      CG_FreecamTurnLeftUp_f       },
@@ -3685,15 +3696,9 @@ static const char *gameCommand[] =
 	"give",
 	"god",
 	"ignore",
-#ifdef FEATURE_PRESTIGE
-	"imcollectpr",
-#endif
 	"immaplist",
 	"immaphistory",
 	"impkd",
-#ifdef FEATURE_PRESTIGE
-	"impr",
-#endif
 	"impt",
 	"imready",
 #ifdef FEATURE_RATING
@@ -3703,7 +3708,6 @@ static const char *gameCommand[] =
 	"imwa",
 	"imws",
 	//   "invite",
-	"kill",
 	"lock",
 	"mapvote",
 #ifdef FEATURE_MULTIVIEW

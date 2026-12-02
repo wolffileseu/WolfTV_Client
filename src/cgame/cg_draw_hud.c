@@ -40,7 +40,14 @@ hudData_t      hudData;
 hudComponent_t *showOnlyHudComponent = NULL;
 
 static lagometer_t lagometer;
+static int         fps;
 
+#define POPUPMESSAGE_STYLE { "No Connect", "No TeamJoin", "No Mission", \
+							 "No Pickup", "No Death", "No Echo", \
+							 "Weapon Icon", "Alt Weap Icons", \
+							 "Swap V<->K", "Force Colors", "Scroll Down", \
+							 "No Announce", "No Enemy Team", "No Own Team", \
+							 "No Self", "No Suicide" }
 /**
 * @var hudComponentFields
 * @brief for accessing hudStucture_t's fields in a loop
@@ -49,70 +56,70 @@ static lagometer_t lagometer;
 */
 const hudComponentFields_t hudComponentFields[] =
 {
-	{ HUDF(crosshair),          CG_DrawCrosshair,                 HUD_COMP_TYPE_SPECIFIC,  0.19f, { "Pulse",         "Pulse Alt",    "Dynamic Color",  "Dynamic Color Alt" } },         // FIXME: outside cg_draw_hud
-	{ HUDF(staminabar),         CG_DrawStaminaBar,                HUD_COMP_TYPE_BAR,       0.19f, { 0 } },
-	{ HUDF(breathbar),          CG_DrawBreathBar,                 HUD_COMP_TYPE_BAR,       0.19f, { 0 } },
-	{ HUDF(healthbar),          CG_DrawPlayerHealthBar,           HUD_COMP_TYPE_BAR,       0.19f, { "Dynamic Color" } },
-	{ HUDF(weaponchargebar),    CG_DrawWeapRecharge,              HUD_COMP_TYPE_BAR,       0.19f, { 0 } },
-	{ HUDF(healthtext),         CG_DrawPlayerHealth,              HUD_COMP_TYPE_TEXT,      0.25f, { "Dynamic Color", "Draw Suffix" } },
-	{ HUDF(xptext),             CG_DrawXP,                        HUD_COMP_TYPE_TEXT,      0.25f, { "Draw Suffix" } },
-	{ HUDF(ranktext),           CG_DrawRank,                      HUD_COMP_TYPE_TEXT,      0.20f, { 0 } },
-	{ HUDF(statsdisplay),       CG_DrawSkills,                    HUD_COMP_TYPE_SPECIFIC,  0.25f, { "Column" } },
-	{ HUDF(weaponheatbar),      CG_DrawGunHeatBar,                HUD_COMP_TYPE_BAR,       0.19f, { 0 } },
-	{ HUDF(weaponicon),         CG_DrawGunIcon,                   HUD_COMP_TYPE_SPECIFIC,  0.19f, { "Icon Flash",    "Only Ticking" } },
-	{ HUDF(weaponammo),         CG_DrawAmmoCount,                 HUD_COMP_TYPE_TEXT,      0.25f, { "Dynamic Color" } },
-	{ HUDF(clipbar),            CG_DrawClipBar,                   HUD_COMP_TYPE_BAR,       0.25f, { "Dynamic Color" } },
-	{ HUDF(fireteam),           CG_DrawFireTeamOverlay,           HUD_COMP_TYPE_SPECIFIC,  0.20f, { "Latched Class", "No Header",    "Colorless Name", "Status Color Name", "Status Color Row", "Spawn Point", "Spawn Point Location", "Minor Spawn Point", "Health Text", "Mini Health Bar"} }, // FIXME: outside cg_draw_hud
-	{ HUDF(popupmessages),      CG_DrawPM,                        HUD_COMP_TYPE_FEED,      0.22f, { "No Connect",    "No TeamJoin",  "No Mission",     "No Pickup", "No Death", "No Echo", "Weapon Icon", "Alt Weap Icons", "Swap V<->K", "Force Colors", "Scroll Down"} }, // FIXME: outside cg_draw_hud
-	{ HUDF(popupmessages2),     CG_DrawPM,                        HUD_COMP_TYPE_FEED,      0.22f, { "No Connect",    "No TeamJoin",  "No Mission",     "No Pickup", "No Death", "No Echo", "Weapon Icon", "Alt Weap Icons", "Swap V<->K", "Force Colors", "Scroll Down"} }, // FIXME: outside cg_draw_hud
-	{ HUDF(popupmessages3),     CG_DrawPM,                        HUD_COMP_TYPE_FEED,      0.22f, { "No Connect",    "No TeamJoin",  "No Mission",     "No Pickup", "No Death", "No Echo", "Weapon Icon", "Alt Weap Icons", "Swap V<->K", "Force Colors", "Scroll Down"} }, // FIXME: outside cg_draw_hud
-	{ HUDF(popupmessages4),     CG_DrawPM,                        HUD_COMP_TYPE_FEED,      0.22f, { "No Connect",    "No TeamJoin",  "No Mission",     "No Pickup", "No Death", "No Echo", "Weapon Icon", "Alt Weap Icons", "Swap V<->K", "Force Colors", "Scroll Down"} }, // FIXME: outside cg_draw_hud
-	{ HUDF(powerups),           CG_DrawPowerUps,                  HUD_COMP_TYPE_SPECIFIC,  0.19f, { 0 } },
-	{ HUDF(objectives),         CG_DrawObjectiveStatus,           HUD_COMP_TYPE_SPECIFIC,  0.19f, { 0 } },
-	{ HUDF(hudhead),            CG_DrawPlayerStatusHead,          HUD_COMP_TYPE_SPECIFIC,  0.19f, { 0 } },
-	{ HUDF(cursorhints),        CG_DrawCursorhint,                HUD_COMP_TYPE_SPECIFIC,  0.19f, { "Size Pulse",    "Strobe Pulse", "Alpha Pulse" } },// FIXME: outside cg_draw_hud
-	{ HUDF(cursorhintsbar),     CG_DrawCursorHintBar,             HUD_COMP_TYPE_BAR,       0.19f, { 0 } },           // FIXME: outside cg_draw_hud
-	{ HUDF(cursorhintstext),    CG_DrawCursorHintText,            HUD_COMP_TYPE_TEXT,      0.19f, { "Draw Suffix" } },// FIXME: outside cg_draw_hud
-	{ HUDF(weaponstability),    CG_DrawWeapStability,             HUD_COMP_TYPE_BAR,       0.19f, { "Always" } },    // FIXME: outside cg_draw_hud
-	{ HUDF(livesleft),          CG_DrawLivesLeft,                 HUD_COMP_TYPE_SPECIFIC,  0.19f, { 0 } },
-	{ HUDF(roundtimer),         CG_DrawRoundTimer,                HUD_COMP_TYPE_TEXT,      0.19f, { "Simple",        "Double Digits" } },
-	{ HUDF(reinforcement),      CG_DrawRespawnTimer,              HUD_COMP_TYPE_TEXT,      0.19f, { "Double Digits", "Color Gradient" } },
-	{ HUDF(spawntimer),         CG_DrawSpawnTimer,                HUD_COMP_TYPE_TEXT,      0.19f, { "Double Digits" } },
-	{ HUDF(localtime),          CG_DrawLocalTime,                 HUD_COMP_TYPE_TEXT,      0.19f, { "Second",        "12 Hours" } },
-	{ HUDF(votetext),           CG_DrawVote,                      HUD_COMP_TYPE_MULTITEXT, 0.22f, { "Complaint" } }, // FIXME: outside cg_draw_hud
-	{ HUDF(spectatortext),      CG_DrawSpectatorMessage,          HUD_COMP_TYPE_MULTITEXT, 0.22f, { 0 } },           // FIXME: outside cg_draw_hud
-	{ HUDF(limbotext),          CG_DrawLimboMessage,              HUD_COMP_TYPE_MULTITEXT, 0.22f, { "No Wounded Msg" } },// FIXME: outside cg_draw_hud
-	{ HUDF(followtext),         CG_DrawFollow,                    HUD_COMP_TYPE_SPECIFIC,  0.22f, { "No Countdown" } },// FIXME: outside cg_draw_hud
-	{ HUDF(demotext),           CG_DrawDemoMessage,               HUD_COMP_TYPE_TEXT,      0.22f, { "Details" } },
-	{ HUDF(missilecamera),      CG_DrawMissileCamera,             HUD_COMP_TYPE_SPECIFIC,  0.22f, { 0 } },           // FIXME: outside cg_draw_hud
-	{ HUDF(sprinttext),         CG_DrawPlayerSprint,              HUD_COMP_TYPE_TEXT,      0.25f, { "Draw Suffix" } },
-	{ HUDF(breathtext),         CG_DrawPlayerBreath,              HUD_COMP_TYPE_TEXT,      0.25f, { "Draw Suffix" } },
-	{ HUDF(weaponchargetext),   CG_DrawWeaponCharge,              HUD_COMP_TYPE_TEXT,      0.25f, { "Draw Suffix" } },
-	{ HUDF(fps),                CG_DrawFPS,                       HUD_COMP_TYPE_TEXT,      0.19f, { 0 } },
-	{ HUDF(snapshot),           CG_DrawSnapshot,                  HUD_COMP_TYPE_MULTITEXT, 0.19f, { 0 } },
-	{ HUDF(ping),               CG_DrawPing,                      HUD_COMP_TYPE_TEXT,      0.19f, { "Draw Prefix" } },
-	{ HUDF(speed),              CG_DrawSpeed,                     HUD_COMP_TYPE_MULTITEXT, 0.19f, { "Max Speed",     "Draw Suffix" } },
-	{ HUDF(lagometer),          CG_DrawLagometer,                 HUD_COMP_TYPE_SPECIFIC,  0.19f, { 0 } },
-	{ HUDF(disconnect),         CG_DrawDisconnect,                HUD_COMP_TYPE_SPECIFIC,  0.35f, { "No Text" } },
-	{ HUDF(chat),               CG_DrawTeamInfo,                  HUD_COMP_TYPE_FEED,      0.20f, { "No Team Flag" } },// FIXME: outside cg_draw_hud
-	{ HUDF(spectatorstatus),    CG_DrawSpectator,                 HUD_COMP_TYPE_TEXT,      0.35f, { 0 } },           // FIXME: outside cg_draw_hud
-	{ HUDF(pmitemsbig),         CG_DrawPMItemsBig,                HUD_COMP_TYPE_FEED,      0.22f, { "No Skill",      "No Rank",      "No Prestige" } },// FIXME: outside cg_draw_hud
-	{ HUDF(warmuptitle),        CG_DrawWarmupTitle,               HUD_COMP_TYPE_TEXT,      0.35f, { 0 } },           // FIXME: outside cg_draw_hud
-	{ HUDF(warmuptext),         CG_DrawWarmupText,                HUD_COMP_TYPE_MULTITEXT, 0.22f, { 0 } },           // FIXME: outside cg_draw_hud
-	{ HUDF(objectivetext),      CG_DrawObjectiveInfo,             HUD_COMP_TYPE_MULTITEXT, 0.22f, { 0 } },           // FIXME: outside cg_draw_hud
-	{ HUDF(iconfeed),           CG_DrawIconFeed,                  HUD_COMP_TYPE_SPECIFIC,  0.22f, { 0 } },           // FIXME: outside cg_draw_hud
-	{ HUDF(centerprint),        CG_DrawCenterString,              HUD_COMP_TYPE_MULTITEXT, 0.22f, { 0 } },           // FIXME: outside cg_draw_hud
-	{ HUDF(banner),             CG_DrawBannerPrint,               HUD_COMP_TYPE_MULTITEXT, 0.23f, { 0 } },           // FIXME: outside cg_draw_hud
-	{ HUDF(crosshairtext),      CG_DrawCrosshairNames,            HUD_COMP_TYPE_TEXT,      0.25f, { "Full Color",    "Explosive Owner" } },// FIXME: outside cg_draw_hud
-	{ HUDF(crosshairbar),       CG_DrawCrosshairHealthBar,        HUD_COMP_TYPE_BAR,       0.25f, { "Class",         "Rank",         "Prestige",       "Dynamic Color"     } }, // FIXME: outside cg_draw_hud
-	{ HUDF(stats),              CG_DrawShoutcastPlayerStatus,     HUD_COMP_TYPE_SPECIFIC,  0.19f, { 0 } },           // FIXME: outside cg_draw_hud
-	{ HUDF(xpgain),             CG_DrawPMItemsXPGain,             HUD_COMP_TYPE_FEED,      0.22f, { "Scroll Down",   "No Reason",    "No Stack",       "No XP Add up"      } }, // FIXME: outside cg_draw_hud
-	{ HUDF(scPlayerListAxis),   CG_DrawShoutcastPlayerListAxis,   HUD_COMP_TYPE_SPECIFIC,  0.16f, { 0 } },           // FIXME: outside cg_draw_hud
-	{ HUDF(scPlayerListAllies), CG_DrawShoutcastPlayerListAllies, HUD_COMP_TYPE_SPECIFIC,  0.16f, { 0 } },           // FIXME: outside cg_draw_hud
-	{ HUDF(scTeamNamesAxis),    CG_DrawShoutcastTeamNameAxis,     HUD_COMP_TYPE_SPECIFIC,  0.3f,  { "Show Score",    "Swap Score" } },// FIXME: outside cg_draw_hud
-	{ HUDF(scTeamNamesAllies),  CG_DrawShoutcastTeamNameAllies,   HUD_COMP_TYPE_SPECIFIC,  0.3f,  { "Show Score",    "Swap Score" } },// FIXME: outside cg_draw_hud
-	{ HUDF(compass),            CG_DrawNewCompass,                HUD_COMP_TYPE_SPECIFIC,  0.19f, { "Square",        "Draw Item",    "Draw Sec Obj",   "Draw Prim Obj", "Decor", "Direction", "Cardinal Pts", "Always Draw", "Point North", "Icons Inside", "Dynamic Ticks", "Dynamic Direction"} },
-	{ NULL,                     0,                                qfalse,                  NULL,  HUD_COMP_TYPE_MAX, 0.00f,{ 0 } },
+	{ HUDF(crosshair),          CG_DrawCrosshair,                 HUD_COMP_TYPE_SPECIFIC,  0.19f,              { "Pulse",         "Pulse Alt",     "Dynamic Color",  "Dynamic Color Alt" } }, // FIXME: outside cg_draw_hud
+	{ HUDF(staminabar),         CG_DrawStaminaBar,                HUD_COMP_TYPE_BAR,       0.19f,              { 0 } },
+	{ HUDF(breathbar),          CG_DrawBreathBar,                 HUD_COMP_TYPE_BAR,       0.19f,              { 0 } },
+	{ HUDF(healthbar),          CG_DrawPlayerHealthBar,           HUD_COMP_TYPE_BAR,       0.19f,              { "Dynamic Color" } },
+	{ HUDF(weaponchargebar),    CG_DrawWeapRecharge,              HUD_COMP_TYPE_BAR,       0.19f,              { 0 } },
+	{ HUDF(clipbar),            CG_DrawClipBar,                   HUD_COMP_TYPE_BAR,       0.25f,              { "Dynamic Color" } },
+	{ HUDF(healthtext),         CG_DrawPlayerHealth,              HUD_COMP_TYPE_TEXT,      0.25f,              { "Dynamic Color", "Draw Suffix" } },
+	{ HUDF(xptext),             CG_DrawXP,                        HUD_COMP_TYPE_TEXT,      0.25f,              { "Draw Suffix" } },
+	{ HUDF(ranktext),           CG_DrawRank,                      HUD_COMP_TYPE_TEXT,      0.20f,              { 0 } },
+	{ HUDF(statsdisplay),       CG_DrawSkills,                    HUD_COMP_TYPE_SPECIFIC,  0.25f,              { "Column" } },
+	{ HUDF(weaponheatbar),      CG_DrawGunHeatBar,                HUD_COMP_TYPE_BAR,       0.19f,              { 0 } },
+	{ HUDF(weaponicon),         CG_DrawGunIcon,                   HUD_COMP_TYPE_SPECIFIC,  0.19f,              { "Icon Flash",    "Only Ticking" } },
+	{ HUDF(weaponammo),         CG_DrawAmmoCount,                 HUD_COMP_TYPE_TEXT,      0.25f,              { "Dynamic Color" } },
+	{ HUDF(fireteam),           CG_DrawFireTeamOverlay,           HUD_COMP_TYPE_SPECIFIC,  0.20f,              { "Latched Class", "No Header",     "Colorless Name", "Status Color Name", "Status Color Row", "Spawn Point", "Spawn Point Location", "Minor Spawn Point", "Health Text", "Mini Health Bar"} }, // FIXME: outside cg_draw_hud
+	{ HUDF_ARR(popupmessages,   1),                               CG_DrawPM,               HUD_COMP_TYPE_FEED, 0.22f, POPUPMESSAGE_STYLE }, // FIXME: outside cg_draw_hud
+	{ HUDF_ARR(popupmessages,   2),                               CG_DrawPM,               HUD_COMP_TYPE_FEED, 0.22f, POPUPMESSAGE_STYLE }, // FIXME: outside cg_draw_hud
+	{ HUDF_ARR(popupmessages,   3),                               CG_DrawPM,               HUD_COMP_TYPE_FEED, 0.22f, POPUPMESSAGE_STYLE }, // FIXME: outside cg_draw_hud
+	{ HUDF_ARR(popupmessages,   4),                               CG_DrawPM,               HUD_COMP_TYPE_FEED, 0.22f, POPUPMESSAGE_STYLE }, // FIXME: outside cg_draw_hud
+	{ HUDF(powerups),           CG_DrawPowerUps,                  HUD_COMP_TYPE_SPECIFIC,  0.19f,              { 0 } },
+	{ HUDF(objectives),         CG_DrawObjectiveStatus,           HUD_COMP_TYPE_SPECIFIC,  0.19f,              { 0 } },
+	{ HUDF(hudhead),            CG_DrawPlayerStatusHead,          HUD_COMP_TYPE_SPECIFIC,  0.19f,              { 0 } },
+	{ HUDF(cursorhints),        CG_DrawCursorhint,                HUD_COMP_TYPE_SPECIFIC,  0.19f,              { "Size Pulse",    "Strobe Pulse",  "Alpha Pulse" } },// FIXME: outside cg_draw_hud
+	{ HUDF(cursorhintsbar),     CG_DrawCursorHintBar,             HUD_COMP_TYPE_BAR,       0.19f,              { 0 } },           // FIXME: outside cg_draw_hud
+	{ HUDF(cursorhintstext),    CG_DrawCursorHintText,            HUD_COMP_TYPE_TEXT,      0.19f,              { "Draw Suffix" } },// FIXME: outside cg_draw_hud
+	{ HUDF(weaponstability),    CG_DrawWeapStability,             HUD_COMP_TYPE_BAR,       0.19f,              { "Always" } },    // FIXME: outside cg_draw_hud
+	{ HUDF(livesleft),          CG_DrawLivesLeft,                 HUD_COMP_TYPE_SPECIFIC,  0.19f,              { 0 } },
+	{ HUDF(roundtimer),         CG_DrawRoundTimer,                HUD_COMP_TYPE_TEXT,      0.19f,              { "Simple",        "Double Digits", "Reinforce Warning" } },
+	{ HUDF(reinforcement),      CG_DrawRespawnTimer,              HUD_COMP_TYPE_TEXT,      0.19f,              { "Double Digits", "Reinforce Warning" } },
+	{ HUDF(spawntimer),         CG_DrawSpawnTimer,                HUD_COMP_TYPE_TEXT,      0.19f,              { "Double Digits" } },
+	{ HUDF(localtime),          CG_DrawLocalTime,                 HUD_COMP_TYPE_TEXT,      0.19f,              { "Second",        "12 Hours" } },
+	{ HUDF(votetext),           CG_DrawVote,                      HUD_COMP_TYPE_MULTITEXT, 0.22f,              { "Complaint" } }, // FIXME: outside cg_draw_hud
+	{ HUDF(spectatortext),      CG_DrawSpectatorMessage,          HUD_COMP_TYPE_MULTITEXT, 0.22f,              { 0 } },           // FIXME: outside cg_draw_hud
+	{ HUDF(limbotext),          CG_DrawLimboMessage,              HUD_COMP_TYPE_MULTITEXT, 0.22f,              { "No Wounded Msg" } },// FIXME: outside cg_draw_hud
+	{ HUDF(followtext),         CG_DrawFollow,                    HUD_COMP_TYPE_SPECIFIC,  0.22f,              { "No Countdown" } },// FIXME: outside cg_draw_hud
+	{ HUDF(demotext),           CG_DrawDemoMessage,               HUD_COMP_TYPE_TEXT,      0.22f,              { "Details" } },
+	{ HUDF(missilecamera),      CG_DrawMissileCamera,             HUD_COMP_TYPE_SPECIFIC,  0.22f,              { 0 } },           // FIXME: outside cg_draw_hud
+	{ HUDF(sprinttext),         CG_DrawPlayerSprint,              HUD_COMP_TYPE_TEXT,      0.25f,              { "Draw Suffix" } },
+	{ HUDF(breathtext),         CG_DrawPlayerBreath,              HUD_COMP_TYPE_TEXT,      0.25f,              { "Draw Suffix" } },
+	{ HUDF(weaponchargetext),   CG_DrawWeaponCharge,              HUD_COMP_TYPE_TEXT,      0.25f,              { "Draw Suffix" } },
+	{ HUDF(fps),                CG_DrawFPS,                       HUD_COMP_TYPE_TEXT,      0.19f,              { "Draw Suffix" } },
+	{ HUDF(snapshot),           CG_DrawSnapshot,                  HUD_COMP_TYPE_MULTITEXT, 0.19f,              { 0 } },
+	{ HUDF(ping),               CG_DrawPing,                      HUD_COMP_TYPE_TEXT,      0.19f,              { "Draw Prefix" } },
+	{ HUDF(speed),              CG_DrawSpeed,                     HUD_COMP_TYPE_MULTITEXT, 0.19f,              { "Max Speed",     "Draw Suffix" } },
+	{ HUDF(lagometer),          CG_DrawLagometer,                 HUD_COMP_TYPE_SPECIFIC,  0.19f,              { 0 } },
+	{ HUDF(disconnect),         CG_DrawDisconnect,                HUD_COMP_TYPE_SPECIFIC,  0.35f,              { "No Text" } },
+	{ HUDF(chat),               CG_DrawTeamInfo,                  HUD_COMP_TYPE_FEED,      0.20f,              { "No Team Flag" } },// FIXME: outside cg_draw_hud
+	{ HUDF(spectatorstatus),    CG_DrawSpectator,                 HUD_COMP_TYPE_TEXT,      0.35f,              { 0 } },           // FIXME: outside cg_draw_hud
+	{ HUDF(pmitemsbig),         CG_DrawPMItemsBig,                HUD_COMP_TYPE_FEED,      0.22f,              { "No Skill",      "No Rank" } },   // FIXME: outside cg_draw_hud
+	{ HUDF(warmuptitle),        CG_DrawWarmupTitle,               HUD_COMP_TYPE_TEXT,      0.35f,              { 0 } },           // FIXME: outside cg_draw_hud
+	{ HUDF(warmuptext),         CG_DrawWarmupText,                HUD_COMP_TYPE_MULTITEXT, 0.22f,              { 0 } },           // FIXME: outside cg_draw_hud
+	{ HUDF(objectivetext),      CG_DrawObjectiveInfo,             HUD_COMP_TYPE_MULTITEXT, 0.22f,              { 0 } },           // FIXME: outside cg_draw_hud
+	{ HUDF(iconfeed),           CG_DrawIconFeed,                  HUD_COMP_TYPE_SPECIFIC,  0.22f,              { 0 } },           // FIXME: outside cg_draw_hud
+	{ HUDF(centerprint),        CG_DrawCenterString,              HUD_COMP_TYPE_MULTITEXT, 0.22f,              { 0 } },           // FIXME: outside cg_draw_hud
+	{ HUDF(banner),             CG_DrawBannerPrint,               HUD_COMP_TYPE_MULTITEXT, 0.23f,              { 0 } },           // FIXME: outside cg_draw_hud
+	{ HUDF(crosshairtext),      CG_DrawCrosshairNames,            HUD_COMP_TYPE_TEXT,      0.25f,              { "Full Color",    "Explosive Owner" } },// FIXME: outside cg_draw_hud
+	{ HUDF(crosshairbar),       CG_DrawCrosshairHealthBar,        HUD_COMP_TYPE_BAR,       0.25f,              { "Class",         "Rank",          "Dynamic Color" } },// FIXME: outside cg_draw_hud
+	{ HUDF(stats),              CG_DrawShoutcastPlayerStatus,     HUD_COMP_TYPE_SPECIFIC,  0.19f,              { 0 } },           // FIXME: outside cg_draw_hud
+	{ HUDF(xpgain),             CG_DrawPMItemsXPGain,             HUD_COMP_TYPE_FEED,      0.22f,              { "Scroll Down",   "No Reason",     "No Stack",       "No XP Add up"      } }, // FIXME: outside cg_draw_hud
+	{ HUDF(scPlayerListAxis),   CG_DrawShoutcastPlayerListAxis,   HUD_COMP_TYPE_SPECIFIC,  0.16f,              { 0 } },           // FIXME: outside cg_draw_hud
+	{ HUDF(scPlayerListAllies), CG_DrawShoutcastPlayerListAllies, HUD_COMP_TYPE_SPECIFIC,  0.16f,              { 0 } },           // FIXME: outside cg_draw_hud
+	{ HUDF(scTeamNamesAxis),    CG_DrawShoutcastTeamNameAxis,     HUD_COMP_TYPE_SPECIFIC,  0.3f,               { "Show Score",    "Swap Score" } },// FIXME: outside cg_draw_hud
+	{ HUDF(scTeamNamesAllies),  CG_DrawShoutcastTeamNameAllies,   HUD_COMP_TYPE_SPECIFIC,  0.3f,               { "Show Score",    "Swap Score" } },// FIXME: outside cg_draw_hud
+	{ HUDF(compass),            CG_DrawNewCompass,                HUD_COMP_TYPE_SPECIFIC,  0.19f,              { "Square",        "Draw Item",     "Draw Sec Obj",   "Draw Prim Obj", "Decor", "Direction", "Cardinal Pts", "Always Draw", "Point North", "Icons Inside", "Dynamic Ticks", "Dynamic Direction"} },
+	{ NULL,                     0,                                qfalse,                  NULL,               HUD_COMP_TYPE_MAX, 0.00f,{ 0 } },
 };
 
 /**
@@ -212,10 +219,10 @@ void CG_setDefaultHudValues(hudStucture_t *hud)
 	hud->weaponammo         = CG_getComponent(SCREEN_WIDTH - 82, 458, 57, 14, qtrue, 0, 0, 100.f, colorWhite, colorWhite, qfalse, HUD_Background, qfalse, HUD_Border, ITEM_TEXTSTYLE_SHADOWED, ITEM_ALIGN_RIGHT, qfalse, 0.25f, 0, 0, 0, CG_DrawAmmoCount);
 	hud->clipbar            = CG_getComponent(SCREEN_WIDTH - 30, SCREEN_HEIGHT - 92, 12, 72, qfalse, 0, BAR_LEFT | BAR_VERT | BAR_BG | BAR_BGSPACING_X0Y0 | BAR_LERP_COLOR | BAR_DECOR | BAR_ICON, 100.f, (vec4_t) { 1.0f, 1.0f, 1.0f, 0.75f }, (vec4_t) { 1.0f, 0.0f, 0.0f, 0.25f }, qfalse, HUD_Background, qfalse, HUD_Border, ITEM_TEXTSTYLE_SHADOWED, ITEM_ALIGN_CENTER, qfalse, 0.19f, 0, 0, 0, CG_DrawClipBar);
 	hud->fireteam           = CG_getComponent(10, 10, 350, 100, qtrue, FT_LATCHED_CLASS | FT_HEALTH_TEXT, 0, 100.f, colorWhite, HUD_Background, qtrue, HUD_BackgroundAlt, qtrue, HUD_Border, ITEM_TEXTSTYLE_SHADOWED, ITEM_ALIGN_CENTER, qfalse, 0.20f, 0, 0, 0, CG_DrawFireTeamOverlay);
-	hud->popupmessages      = CG_getComponent(4, 245, 422, 96, qtrue, 192, 0, 89.7f, colorWhite, colorWhite, qfalse, HUD_Background, qfalse, HUD_Border, ITEM_TEXTSTYLE_SHADOWED, ITEM_ALIGN_LEFT, qfalse, 0.22f, 0, 2000, 2500, CG_DrawPM);
-	hud->popupmessages2     = CG_getComponent(4, 245, 422, 96, qfalse, 192, 0, 89.7f, colorWhite, colorWhite, qfalse, HUD_Background, qfalse, HUD_Border, ITEM_TEXTSTYLE_SHADOWED, ITEM_ALIGN_LEFT, qfalse, 0.22f, 0, 2000, 2500, CG_DrawPM);
-	hud->popupmessages3     = CG_getComponent(4, 245, 422, 96, qfalse, 192, 0, 89.7f, colorWhite, colorWhite, qfalse, HUD_Background, qfalse, HUD_Border, ITEM_TEXTSTYLE_SHADOWED, ITEM_ALIGN_LEFT, qfalse, 0.22f, 0, 2000, 2500, CG_DrawPM);
-	hud->popupmessages4     = CG_getComponent(4, 245, 422, 96, qfalse, 192, 0, 89.7f, colorWhite, colorWhite, qfalse, HUD_Background, qfalse, HUD_Border, ITEM_TEXTSTYLE_SHADOWED, ITEM_ALIGN_LEFT, qfalse, 0.22f, 0, 2000, 2500, CG_DrawPM);
+	hud->popupmessages[0]   = CG_getComponent(4, 245, 422, 96, qtrue, 128, 0, 89.7f, colorWhite, colorWhite, qfalse, HUD_Background, qfalse, HUD_Border, ITEM_TEXTSTYLE_SHADOWED, ITEM_ALIGN_LEFT, qfalse, 0.22f, 0, 2000, 2500, CG_DrawPM);
+	hud->popupmessages[1]   = CG_getComponent(4, 245, 422, 96, qfalse, 128, 0, 89.7f, colorWhite, colorWhite, qfalse, HUD_Background, qfalse, HUD_Border, ITEM_TEXTSTYLE_SHADOWED, ITEM_ALIGN_LEFT, qfalse, 0.22f, 0, 2000, 2500, CG_DrawPM);
+	hud->popupmessages[2]   = CG_getComponent(4, 245, 422, 96, qfalse, 128, 0, 89.7f, colorWhite, colorWhite, qfalse, HUD_Background, qfalse, HUD_Border, ITEM_TEXTSTYLE_SHADOWED, ITEM_ALIGN_LEFT, qfalse, 0.22f, 0, 2000, 2500, CG_DrawPM);
+	hud->popupmessages[3]   = CG_getComponent(4, 245, 422, 96, qfalse, 128, 0, 89.7f, colorWhite, colorWhite, qfalse, HUD_Background, qfalse, HUD_Border, ITEM_TEXTSTYLE_SHADOWED, ITEM_ALIGN_LEFT, qfalse, 0.22f, 0, 2000, 2500, CG_DrawPM);
 	hud->powerups           = CG_getComponent(SCREEN_WIDTH  - 40, SCREEN_HEIGHT - 136, 36, 36, qtrue, 0, 0, 100.f, colorWhite, colorWhite, qfalse, HUD_Background, qfalse, HUD_Border, ITEM_TEXTSTYLE_SHADOWED, ITEM_ALIGN_CENTER, qfalse, 0.19f, 0, 0, 0, CG_DrawPowerUps);
 	hud->objectives         = CG_getComponent(4, SCREEN_HEIGHT - 136, 36, 36, qtrue, 0, 0, 100.f, colorWhite, colorWhite, qfalse, HUD_Background, qfalse, HUD_Border, ITEM_TEXTSTYLE_SHADOWED, ITEM_ALIGN_CENTER, qfalse, 0.19f, 0, 0, 0, CG_DrawObjectiveStatus);
 	hud->hudhead            = CG_getComponent(44, SCREEN_HEIGHT - 96, 62, 80, qtrue, 0, 0, 100.f, colorWhite, colorWhite, qfalse, HUD_Background, qfalse, HUD_Border, ITEM_TEXTSTYLE_SHADOWED, ITEM_ALIGN_CENTER, qfalse, 0.19f, 0, 0, 0, CG_DrawPlayerStatusHead);
@@ -225,7 +232,7 @@ void CG_setDefaultHudValues(hudStucture_t *hud)
 	hud->weaponstability    = CG_getComponent(50, 208, 10, 64, qtrue, 0, BAR_CENTER | BAR_VERT | BAR_LERP_COLOR, 100.f, colorWhite, colorWhite, qfalse, HUD_Background, qfalse, HUD_Border, ITEM_TEXTSTYLE_SHADOWED, ITEM_ALIGN_CENTER, qfalse, 0.19f, 0, 0, 0, CG_DrawWeapStability);
 	hud->livesleft          = CG_getComponent(4, 360, 48, 24, qtrue, 0, 0, 100.f, colorWhite, colorWhite, qfalse, HUD_Background, qfalse, HUD_Border, ITEM_TEXTSTYLE_SHADOWED, ITEM_ALIGN_CENTER, qfalse, 0.19f, 0, 0, 0, CG_DrawLivesLeft);
 	hud->roundtimer         = CG_getComponent(SCREEN_WIDTH - 60, 152, 57, 14, qtrue, 0, 0, 100.f, colorWhite, colorWhite, qtrue, HUD_Background, qtrue, HUD_Border, ITEM_TEXTSTYLE_NORMAL, ITEM_ALIGN_CENTER, qfalse, 0.19f, 0, 0, 0, CG_DrawRoundTimer);
-	hud->reinforcement      = CG_getComponent(SCREEN_WIDTH * .5f - 24, 3.0, 48, 14, qfalse, 0, 0, 200.f, colorLtBlue, colorWhite, qfalse, HUD_Background, qfalse, HUD_Border, ITEM_TEXTSTYLE_NORMAL, ITEM_ALIGN_CENTER, qfalse, 0.19f, 0, 0, 0, CG_DrawRespawnTimer);
+	hud->reinforcement      = CG_getComponent(SCREEN_WIDTH * .5f - 24, 3.0, 48, 14, qfalse, 0, 0, 100.f, colorLtBlue, colorWhite, qfalse, HUD_Background, qfalse, HUD_Border, ITEM_TEXTSTYLE_NORMAL, ITEM_ALIGN_CENTER, qfalse, 0.19f, 0, 0, 0, CG_DrawRespawnTimer);
 	hud->spawntimer         = CG_getComponent(SCREEN_WIDTH - 60, SCREEN_HEIGHT - 60, 57, 14, qfalse, 0, 0, 100.f, colorRed, colorWhite, qtrue, HUD_Background, qtrue, HUD_Border, ITEM_TEXTSTYLE_NORMAL, ITEM_ALIGN_CENTER, qfalse, 0.19f, 0, 0, 0, CG_DrawSpawnTimer);
 	hud->localtime          = CG_getComponent(SCREEN_WIDTH - 60, 168, 57, 14, qfalse, 0, 0, 100.f, HUD_Text, HUD_Text, qtrue, HUD_Background, qtrue, HUD_Border, ITEM_TEXTSTYLE_NORMAL, ITEM_ALIGN_CENTER, qfalse, 0.19f, 0, 0, 0, CG_DrawLocalTime);
 	hud->votetext           = CG_getComponent(4, 202, 278, 28, qtrue, 1, 0, 100.f, colorYellow, colorWhite, qfalse, HUD_Background, qfalse, HUD_Border, ITEM_TEXTSTYLE_SHADOWED, ITEM_ALIGN_LEFT, qfalse, 0.22f, 0, 0, 0, CG_DrawVote);
@@ -237,12 +244,12 @@ void CG_setDefaultHudValues(hudStucture_t *hud)
 	hud->sprinttext         = CG_getComponent(20, SCREEN_HEIGHT - 96, 57, 14, qfalse, 1, 0, 100.f, colorWhite, colorWhite, qfalse, HUD_Background, qfalse, HUD_Border, ITEM_TEXTSTYLE_SHADOWED, ITEM_ALIGN_LEFT, qfalse, 0.25f, 0, 0, 0, CG_DrawPlayerSprint);
 	hud->breathtext         = CG_getComponent(20, SCREEN_HEIGHT - 96, 57, 14, qfalse, 1, 0, 100.f, colorWhite, colorWhite, qfalse, HUD_Background, qfalse, HUD_Border, ITEM_TEXTSTYLE_SHADOWED, ITEM_ALIGN_LEFT, qfalse, 0.25f, 0, 0, 0, CG_DrawPlayerBreath);
 	hud->weaponchargetext   = CG_getComponent(SCREEN_WIDTH - 16, SCREEN_HEIGHT - 96, 57, 14, qfalse, 1, 0, 100.f, colorWhite, colorWhite, qfalse, HUD_Background, qfalse, HUD_Border, ITEM_TEXTSTYLE_SHADOWED, ITEM_ALIGN_LEFT, qfalse, 0.25f, 0, 0, 0, CG_DrawWeaponCharge);
-	hud->fps                = CG_getComponent(SCREEN_WIDTH - 60, 184, 57, 14, qfalse, 0, 0, 100.f, HUD_Text, HUD_Text, qtrue, HUD_Background, qtrue, HUD_Border, ITEM_TEXTSTYLE_NORMAL, ITEM_ALIGN_CENTER, qfalse, 0.19f, 0, 0, 0, CG_DrawFPS);
+	hud->fps                = CG_getComponent(SCREEN_WIDTH - 60, 184, 57, 14, qfalse, 1, 0, 100.f, HUD_Text, HUD_Text, qtrue, HUD_Background, qtrue, HUD_Border, ITEM_TEXTSTYLE_NORMAL, ITEM_ALIGN_CENTER, qfalse, 0.19f, 0, 0, 0, CG_DrawFPS);
 	hud->snapshot           = CG_getComponent(SCREEN_WIDTH - 60, 305, 57, 38, qfalse, 0, 0, 100.f, HUD_Text, HUD_Text, qtrue, HUD_Background, qtrue, HUD_Border, ITEM_TEXTSTYLE_NORMAL, ITEM_ALIGN_CENTER2, qfalse, 0.19f, 0, 0, 0, CG_DrawSnapshot);
 	hud->ping               = CG_getComponent(SCREEN_WIDTH - 60, 200, 57, 14, qfalse, 1, 0, 100.f, HUD_Text, HUD_Text, qtrue, HUD_Background, qtrue, HUD_Border, ITEM_TEXTSTYLE_NORMAL, ITEM_ALIGN_CENTER, qfalse, 0.19f, 0, 0, 0, CG_DrawPing);
 	hud->speed              = CG_getComponent(SCREEN_WIDTH - 60, 275, 57, 14, qfalse, 2, 0, 100.f, HUD_Text, HUD_Text, qtrue, HUD_Background, qtrue, HUD_Border, ITEM_TEXTSTYLE_NORMAL, ITEM_ALIGN_CENTER, qfalse, 0.19f, 0, 0, 0, CG_DrawSpeed);
 	hud->lagometer          = CG_getComponent(SCREEN_WIDTH - 60, 216, 57, 57, qfalse, 0, 0, 100.f, HUD_Text, HUD_Text, qtrue, HUD_Background, qtrue, HUD_Border, ITEM_TEXTSTYLE_NORMAL, ITEM_ALIGN_CENTER, qfalse, 0.19f, 0, 0, 0, CG_DrawLagometer);
-	hud->disconnect         = CG_getComponent(SCREEN_WIDTH - 60, 216, 57, 57, qtrue, 0, 0, 100.f, colorWhite, colorWhite, qtrue, HUD_Background, qtrue, HUD_Border, ITEM_TEXTSTYLE_NORMAL, ITEM_ALIGN_CENTER, qfalse, 0.35f, 0, 0, 0, CG_DrawDisconnect);
+	hud->disconnect         = CG_getComponent(SCREEN_WIDTH - 60, 216, 57, 57, qtrue, 0, 0, 100.f, colorWhite, colorWhite, qfalse, HUD_Background, qfalse, HUD_Border, ITEM_TEXTSTYLE_NORMAL, ITEM_ALIGN_CENTER, qfalse, 0.35f, 0, 0, 0, CG_DrawDisconnect);
 	hud->chat               = CG_getComponent(165, 406, 364, 72, qtrue, 0, 0, 100.f, colorWhite, colorWhite, qfalse, HUD_Background, qfalse, HUD_Border, ITEM_TEXTSTYLE_SHADOWED, ITEM_ALIGN_LEFT, qfalse, 0.20f, 0, 0, 0, CG_DrawTeamInfo);
 	hud->spectatorstatus    = CG_getComponent(SCREEN_WIDTH * .5f - 70, 421, 140, 24, qtrue, 0, 0, 100.f, colorWhite, colorWhite, qfalse, HUD_Background, qfalse, HUD_Border, ITEM_TEXTSTYLE_SHADOWED, ITEM_ALIGN_CENTER, qfalse, 0.35f, 0, 0, 0, CG_DrawSpectator);
 	hud->pmitemsbig         = CG_getComponent(347, 292, 290, 57, qtrue, 0, 0, 100.f, colorWhite, colorWhite, qfalse, HUD_Background, qfalse, HUD_Border, ITEM_TEXTSTYLE_SHADOWED, ITEM_ALIGN_LEFT, qfalse, 0.22f, 2500, 2000, 2500, CG_DrawPMItemsBig);
@@ -2042,8 +2049,8 @@ void CG_DrawObjectiveStatus(hudComponent_t *comp)
 			// display team flag
 			color[3] = 1.f;
 			trap_R_SetColor(color);
-			CG_DrawPic(comp->location.x, comp->location.y + flagIconHeightOffset, flagIconWidth, flagIconHeight, ps->persistant[PERS_TEAM] == TEAM_AXIS ? cgs.media.axisFlag : cgs.media.alliedFlag);
-			CG_DrawPic(comp->location.x + comp->location.w - flagIconWidth, comp->location.y + flagIconHeightOffset, flagIconWidth, flagIconHeight, ps->persistant[PERS_TEAM] == TEAM_AXIS ? cgs.media.alliedFlag : cgs.media.axisFlag);
+			CG_DrawPic(comp->location.x, comp->location.y + flagIconHeightOffset, flagIconWidth, flagIconHeight, CG_GetTeamFlag(ps->persistant[PERS_TEAM]));
+			CG_DrawPic(comp->location.x + comp->location.w - flagIconWidth, comp->location.y + flagIconHeightOffset, flagIconWidth, flagIconHeight, CG_GetTeamFlag(ps->persistant[PERS_TEAM] == TEAM_AXIS ? TEAM_ALLIES : TEAM_AXIS));
 
 			// clear debug flag
 			cg.flagIndicator &= ~(1 << PW_NUM_POWERUPS);
@@ -2807,6 +2814,7 @@ void CG_DrawNewCompass(hudComponent_t *comp)
 	float      baseh           = comp->location.h;
 	float      expandedMapFrac = cg_commandMapTime.value / 250.f;
 	snapshot_t *snap;
+	qboolean   drawExpandedAutoMap = qfalse;
 
 	if (cg.nextSnap && !cg.nextFrameTeleport && !cg.thisFrameTeleport)
 	{
@@ -2839,12 +2847,7 @@ void CG_DrawNewCompass(hudComponent_t *comp)
 		}
 		else
 		{
-			CG_DrawExpandedAutoMap();
-
-			if (!(comp->style & COMPASS_ALWAYS_DRAW))
-			{
-				return;
-			}
+			drawExpandedAutoMap = qtrue;
 		}
 	}
 	else
@@ -2853,12 +2856,7 @@ void CG_DrawNewCompass(hudComponent_t *comp)
 		    || (cg.time - cgs.autoMapExpandTime <= 250.f * expandedMapFrac
 		        && cgs.clientinfo[cg.clientNum].team == TEAM_SPECTATOR))
 		{
-			CG_DrawExpandedAutoMap();
-
-			if (!(comp->style & COMPASS_ALWAYS_DRAW))
-			{
-				return;
-			}
+			drawExpandedAutoMap = qtrue;
 		}
 		else if ((cg.time - cgs.autoMapExpandTime > 150.f * expandedMapFrac) && (cg.time - cgs.autoMapExpandTime < cg_commandMapTime.value))
 		{
@@ -2869,17 +2867,28 @@ void CG_DrawNewCompass(hudComponent_t *comp)
 		}
 	}
 
-	if (comp->showBackGround)
+	// draw the compass behind the extended map
+	// as the compass map mask will not work properly on top
+	// of expanded map
+	if (!drawExpandedAutoMap || comp->style & COMPASS_ALWAYS_DRAW)
 	{
-		CG_FillRect(basex, basey, basew, baseh, comp->colorBackground);
+		if (comp->showBackGround)
+		{
+			CG_FillRect(basex, basey, basew, baseh, comp->colorBackground);
+		}
+
+		if (comp->showBorder)
+		{
+			CG_DrawRect_FixedBorder(basex, basey, basew, baseh, 1, comp->colorBorder);
+		}
+
+		CG_DrawAutoMap(basex, basey, basew, baseh, comp->style);
 	}
 
-	if (comp->showBorder)
+	if (drawExpandedAutoMap)
 	{
-		CG_DrawRect_FixedBorder(basex, basey, basew, baseh, 1, comp->colorBorder);
+		CG_DrawExpandedAutoMap();
 	}
-
-	CG_DrawAutoMap(basex, basey, basew, baseh, comp->style);
 }
 /**
  * @brief CG_DrawStatsDebug
@@ -3067,20 +3076,19 @@ void CG_DrawSpeed(hudComponent_t *comp)
 #define MAX_FPS_FRAMES  500
 
 /**
- * @brief CG_DrawFPS
- * @param[in] comp
- * @return
+ * @brief CG_ComputeFPS
  */
-void CG_DrawFPS(hudComponent_t *comp)
+void CG_ComputeFPS(void)
 {
 	static int          previousTimes[MAX_FPS_FRAMES];
 	static int          previous;
 	static unsigned int index;
-	const char          *s;
 	int                 t;
 	int                 frameTime;
 
-	t = trap_Milliseconds(); // don't use serverTime, because that will be drifting to correct for internet lag changes, timescales, timedemos, etc
+	// don't use serverTime, because that will be drifting
+	// to correct for internet lag changes, timescales, timedemos, etc
+	t = trap_Milliseconds();
 
 	frameTime = t - previous;
 	previous  = t;
@@ -3090,11 +3098,11 @@ void CG_DrawFPS(hudComponent_t *comp)
 
 	if (index > MAX_FPS_FRAMES)
 	{
-		int i, fps;
+		unsigned int i;
 		// average multiple frames together to smooth changes out a bit
 		int total = 0;
 
-		for (i = 0 ; i < MAX_FPS_FRAMES ; ++i)
+		for (i = 0; i < MAX_FPS_FRAMES; ++i)
 		{
 			total += previousTimes[i];
 		}
@@ -3102,15 +3110,22 @@ void CG_DrawFPS(hudComponent_t *comp)
 		total = total ? total : 1;
 
 		fps = 1000 * MAX_FPS_FRAMES / total;
-
-		s = va("%i FPS", fps);
 	}
 	else
 	{
-		s = "estimating";
+		fps = -1;
 	}
+}
 
-	CG_DrawCompText(comp, s, comp->colorMain, comp->styleText, &cgs.media.limboFont1);
+/**
+ * @brief CG_DrawFPS
+ * @param[in] comp
+ * @return
+ */
+void CG_DrawFPS(hudComponent_t *comp)
+{
+	CG_DrawCompText(comp, (fps == -1) ? "estimating" : va("%i %s", fps, comp->style & 1 ? "FPS" : ""),
+	                comp->colorMain, comp->styleText, &cgs.media.limboFont1);
 }
 
 /**
@@ -3136,13 +3151,24 @@ char *CG_SpawnTimerText(qboolean isDoubleDigits)
 			}
 		}
 	}
-	else if (cg_spawnTimer_set.integer != -1 && cg_spawnTimer_period.integer > 0 && cgs.gamestate != GS_PLAYING)
+	else if (cg_spawnTimer_set.integer != -1 && cgs.gamestate != GS_PLAYING)
 	{
 		// We are not playing and the timer is set so reset/disable it
-		// this happens for example when custom period is set by timerSet and map is restarted or changed
+		// this happens for example when map is restarted or changed
 		trap_Cvar_Set("cg_spawnTimer_set", "-1");
 	}
 	return NULL;
+}
+
+/**
+ * @brief Whether we are in the "WARMUP" half of the warmup blink cycle
+ * @return qtrue for "WARMUP", qfalse for the limbo times
+ *
+ * @note Swaps in sync with the ITEM_TEXTSTYLE_BLINK fade.
+ */
+static qboolean CG_IsWarmupBlinkPhase(void)
+{
+	return sinf(cg.time / (float)BLINK_DIVISOR) >= 0.f;
 }
 
 /**
@@ -3156,7 +3182,9 @@ static qboolean CG_SpawnTimersText(char **s, char **rt, qboolean isDoubleDigits)
 {
 	if (cgs.gamestate != GS_PLAYING)
 	{
-		int limbotimeOwn, limbotimeEnemy;
+		int limbotimeOwn;
+		int limbotimeEnemy;
+
 		if (cgs.clientinfo[cg.snap->ps.clientNum].team == TEAM_AXIS)
 		{
 			limbotimeOwn   = cg_redlimbotime.integer;
@@ -3168,13 +3196,31 @@ static qboolean CG_SpawnTimersText(char **s, char **rt, qboolean isDoubleDigits)
 			limbotimeEnemy = cg_redlimbotime.integer;
 		}
 
-		*rt = va(isDoubleDigits ? "%02i" : "%0i", limbotimeEnemy / 1000);
-		*s  = (cgs.gametype == GT_WOLF_LMS && !cgs.clientinfo[cg.clientNum].shoutcaster) ? va("%s", CG_TranslateString("WARMUP")) : va(isDoubleDigits ? "%02i" : "%0i", limbotimeOwn / 1000);
+		// alternate the limbo times with the round timer "WARMUP" display, in sync
+		// with the blink fade; the standalone timers stay blank while "WARMUP" shows
+		if (CG_IsWarmupBlinkPhase())
+		{
+			*rt = NULL;
+			*s  = NULL;
+		}
+		else
+		{
+			*rt = va(isDoubleDigits ? "%02i" : "%0i", limbotimeEnemy / 1000);
+			*s  = (cgs.gametype == GT_WOLF_LMS && !cgs.clientinfo[cg.clientNum].shoutcaster) ? NULL : va(isDoubleDigits ? "%02i" : "%0i", limbotimeOwn / 1000);
+		}
+
+		// We are not playing and the timer is set so reset/disable it
+		// this happens for example when map is restarted or changed
+		if (cg_spawnTimer_set.integer != -1)
+		{
+			trap_Cvar_Set("cg_spawnTimer_set", "-1");
+		}
 
 		// if hud editor is up, return qfalse since we want to see text style changes
 		return !cg.generatingNoiseHud;
 	}
-	else if (cgs.gametype != GT_WOLF_LMS)
+
+	if (cgs.gametype != GT_WOLF_LMS)
 	{
 		if (cgs.clientinfo[cg.clientNum].shoutcaster)
 		{
@@ -3191,82 +3237,6 @@ static qboolean CG_SpawnTimersText(char **s, char **rt, qboolean isDoubleDigits)
 }
 
 /**
- * @brief CG_GetReinforcementMaxValue
- * @details Returns the maximum reinforcement countdown value for the timer currently shown in the reinforcement HUD element.
- */
-static int CG_GetReinforcementMaxValue(void)
-{
-	team_t team;
-	int    deployMs;
-
-	if (cgs.gamestate != GS_PLAYING)
-	{
-		team = (cgs.clientinfo[cg.snap->ps.clientNum].team == TEAM_AXIS) ? TEAM_AXIS : TEAM_ALLIES;
-	}
-	else if (cgs.gametype != GT_WOLF_LMS)
-	{
-		if (cgs.clientinfo[cg.clientNum].shoutcaster)
-		{
-			// Reinforcement HUD shows allies time while shoutcasting.
-			team = TEAM_ALLIES;
-		}
-		else if (cgs.clientinfo[cg.clientNum].team != TEAM_SPECTATOR || (cg.snap->ps.pm_flags & PMF_FOLLOW))
-		{
-			team = cgs.clientinfo[cg.snap->ps.clientNum].team;
-		}
-		else
-		{
-			return 0;
-		}
-	}
-	else
-	{
-		return 0;
-	}
-
-	deployMs = (team == TEAM_AXIS) ? cg_redlimbotime.integer : cg_bluelimbotime.integer;
-	if (deployMs <= 0)
-	{
-		return 0;
-	}
-
-	// CG_CalculateReinfTime includes a +1 second offset while playing.
-	return (cgs.gamestate == GS_PLAYING) ? (deployMs / 1000) + 1 : (deployMs / 1000);
-}
-
-/**
- * @brief CG_ApplyReinforcementGradientColor
- * @details Applies a two-segment linear gradient: red (0) -> yellow (middle) -> green (highest).
- */
-static void CG_ApplyReinforcementGradientColor(vec4_t color, int countdownValue, int maxValue)
-{
-	float timeFactor;
-
-	if (maxValue <= 0)
-	{
-		return;
-	}
-
-	countdownValue = Com_Clamp(0, maxValue, countdownValue);
-	timeFactor     = (float)countdownValue / (float)maxValue;
-
-	if (timeFactor <= 0.5f)
-	{
-		// Red to yellow.
-		color[0] = 1.f;
-		color[1] = timeFactor * 2.f;
-		color[2] = 0.f;
-	}
-	else
-	{
-		// Yellow to green.
-		color[0] = 1.f - ((timeFactor - 0.5f) * 2.f);
-		color[1] = 1.f;
-		color[2] = 0.f;
-	}
-}
-
-/**
  * @brief CG_RoundTimerText
  * @return
  */
@@ -3274,12 +3244,17 @@ static char *CG_RoundTimerText()
 {
 	qtime_t qt;
 
-	if (cgs.gamestate != GS_PLAYING)
+	if (cgs.gamestate != GS_PLAYING && CG_IsWarmupBlinkPhase())
 	{
-		return "WARMUP";
+		return va("%s", CG_TranslateString("WARMUP"));
 	}
 
-	if (CG_RoundTime(&qt) < 0 && cgs.timelimit > 0.0f)
+	if (cgs.timelimit <= 0.0f)
+	{
+		return "";
+	}
+
+	if (CG_RoundTime(&qt) < 0)
 	{
 		return "00:00"; // round ended
 	}
@@ -3342,24 +3317,32 @@ void CG_DrawRespawnTimer(hudComponent_t *comp)
 {
 	char     *s = NULL, *rt = NULL;
 	qboolean blink;
-	qboolean colorCountdown;
+	qboolean reinforceWarning;
 	vec4_t   drawColor;
+	int      reinfTime;
 
 	if (cg_paused.integer)
 	{
 		return;
 	}
 
-	blink          = CG_SpawnTimersText(&s, &rt, comp->style & REINFORCEMENT_TIMER_DOUBLE_DIGITS);
-	colorCountdown = (comp->style & REINFORCEMENT_TIMER_COLOR_GRADIENT) != 0;
+	blink            = CG_SpawnTimersText(&s, &rt, comp->style & REINFORCEMENT_TIMER_DOUBLE_DIGITS);
+	reinforceWarning = (comp->style & REINFORCEMENT_TIMER_REINFORCE_WARNING) != 0;
 
 	if (s)
 	{
 		Vector4Copy(comp->colorMain, drawColor);
 
-		if (colorCountdown && Q_isanumber(s))
+		if (reinforceWarning && cg_reinforceWarningTime.integer > 0 && Q_isanumber(s)
+		    && cgs.gamestate == GS_PLAYING
+		    && !(cg.snap->ps.pm_flags & PMF_FOLLOW)
+		    && cgs.clientinfo[cg.clientNum].team != TEAM_SPECTATOR)
 		{
-			CG_ApplyReinforcementGradientColor(drawColor, atoi(s), CG_GetReinforcementMaxValue());
+			reinfTime = atoi(s);
+			if (reinfTime > 0 && reinfTime <= cg_reinforceWarningTime.integer)
+			{
+				Vector4Copy(colorYellow, drawColor);
+			}
 		}
 
 		CG_DrawCompText(comp, s, drawColor, blink ? ITEM_TEXTSTYLE_BLINK : comp->styleText, &cgs.media.limboFont1);
@@ -3385,7 +3368,7 @@ void CG_DrawSpawnTimer(hudComponent_t *comp)
 	//  spawntimer/reinforcement timer? but the function doesn't treat them as such...
 	blink = CG_SpawnTimersText(&s, &rt, comp->style & REINFORCEMENT_TIMER_DOUBLE_DIGITS);
 
-	if (s)
+	if (rt)
 	{
 		CG_DrawCompText(comp, rt, comp->colorMain, blink ? ITEM_TEXTSTYLE_BLINK : comp->styleText, &cgs.media.limboFont1);
 	}
@@ -3399,25 +3382,40 @@ void CG_DrawRoundTimer(hudComponent_t *comp)
 {
 	char     *s = NULL, *rt = NULL, *mt;
 	qboolean blink;
+	qboolean reinforceWarning;
+	qboolean sWarn = qfalse;
+	int      value;
 
 	if (cg_paused.integer)
 	{
 		return;
 	}
 
-	blink = CG_SpawnTimersText(&s, &rt, comp->style & 2);
+	blink            = CG_SpawnTimersText(&s, &rt, comp->style & 2);
+	reinforceWarning = (comp->style & BIT(2)) != 0;
+
+	if (reinforceWarning && cg_reinforceWarningTime.integer > 0 && s && Q_isanumber(s)
+	    && cgs.gamestate == GS_PLAYING
+	    && !(cg.snap->ps.pm_flags & PMF_FOLLOW)
+	    && cgs.clientinfo[cg.clientNum].team != TEAM_SPECTATOR)
+	{
+		value = atoi(s);
+		sWarn = (value > 0 && value <= cg_reinforceWarningTime.integer);
+	}
 
 	mt = va("%s%s", "^*", CG_RoundTimerText());
 
-	if (comp->style & 1)
+	// single value style, or the "WARMUP" half of the warmup blink cycle
+	if ((comp->style & 1) || (cgs.gamestate != GS_PLAYING && CG_IsWarmupBlinkPhase()))
 	{
 		s = mt;
 	}
 	else
 	{
+		// display order: "enemy own roundtime"
 		if (s)
 		{
-			s = va("^$%s%s%s", s, " ", mt);
+			s = va("%s%s %s", sWarn ? "^3" : "^$", s, mt);
 		}
 		else
 		{
@@ -3426,7 +3424,7 @@ void CG_DrawRoundTimer(hudComponent_t *comp)
 
 		if (rt)
 		{
-			s = va("^1%s%s%s", rt, " ", s);
+			s = va("^1%s %s", rt, s);
 		}
 	}
 
@@ -3793,12 +3791,6 @@ void CG_DrawLagometer(hudComponent_t *comp)
 	    )
 	{
 		CG_Text_Paint_Ext(ax, ay, scale * 1.75, scale * 1.75, colorWhite, "snc", 0, 0, comp->styleText, &cgs.media.limboFont2);
-	}
-
-	// don't draw if a demo and we're running at a different timescale
-	if (!cg.demoPlayback)
-	{
-		CG_DrawDisconnect(&hudData.active->disconnect);
 	}
 
 	// add snapshots/s in top-right corner of meter

@@ -839,13 +839,10 @@ static void CG_RegisterSounds(void)
 		}
 	}
 
-	cgs.media.countFight             = trap_S_RegisterSound("sound/osp/fight.wav", qfalse);
-	cgs.media.countPrepare           = trap_S_RegisterSound("sound/osp/prepare.wav", qfalse);
-	cgs.media.goatAxis               = trap_S_RegisterSound("sound/osp/goat.wav", qfalse);
-	cgs.media.reinforceTickSound     = trap_S_RegisterSound("sound/multiplayer/tick.wav", qfalse);
-	cgs.media.reinforceTockSound     = trap_S_RegisterSound("sound/multiplayer/tock.wav", qfalse);
-	cgs.media.reinforceTickLoudSound = trap_S_RegisterSound("sound/multiplayer/tickLoud.wav", qfalse);
-	cgs.media.reinforceTockLoudSound = trap_S_RegisterSound("sound/multiplayer/tockLoud.wav", qfalse);
+	cgs.media.countFight            = trap_S_RegisterSound("sound/osp/fight.wav", qfalse);
+	cgs.media.countPrepare          = trap_S_RegisterSound("sound/osp/prepare.wav", qfalse);
+	cgs.media.goatAxis              = trap_S_RegisterSound("sound/osp/goat.wav", qfalse);
+	cgs.media.reinforceWarningSound = trap_S_RegisterSound("sound/multiplayer/reinforceWarning.wav", qfalse);
 
 	cgs.media.headShot = trap_S_RegisterSound("sound/hitsounds/hithead.wav", qfalse);
 	cgs.media.bodyShot = trap_S_RegisterSound("sound/hitsounds/hit.wav", qfalse);
@@ -1296,12 +1293,6 @@ static void CG_RegisterGraphics(void)
 	cgs.media.ccGreenTick             = trap_R_RegisterShaderNoMip("sprites/cm_greentick");
 	cgs.media.ccRedCross              = trap_R_RegisterShaderNoMip("sprites/cm_redcross");
 	cgs.media.ccFriendShader          = trap_R_RegisterShaderNoMip("sprites/cm_friendlycross");
-
-#ifdef FEATURE_PRESTIGE
-	cgs.media.prestigePics[0] = trap_R_RegisterShaderNoMip("gfx/hud/prestige/prestige");
-	cgs.media.prestigePics[1] = trap_R_RegisterShaderNoMip("gfx/hud/prestige/prestige_stamp");
-	cgs.media.prestigePics[2] = trap_R_RegisterShaderNoMip("gfx/hud/prestige/prestige_collect");
-#endif
 
 	CG_LoadRankIcons();
 

@@ -201,6 +201,7 @@ vmCvar_t cg_refereePassword;
 vmCvar_t cg_atmosphericEffects;
 
 vmCvar_t cg_instanttapout;
+vmCvar_t cg_allowSelfKillSpawnProtection;
 
 vmCvar_t cg_debugSkills;
 
@@ -214,7 +215,8 @@ vmCvar_t cl_wavefilename;
 vmCvar_t cl_waveoffset;
 
 vmCvar_t cg_announcer;
-vmCvar_t cg_reinforceTickTock;
+vmCvar_t cg_reinforceWarningTime;
+vmCvar_t cg_reinforceWarningAudio;
 vmCvar_t cg_hitSounds;
 vmCvar_t cg_locations;
 vmCvar_t cg_locationMaxChars;
@@ -260,7 +262,7 @@ vmCvar_t cg_optimizePrediction;
 vmCvar_t cg_debugPlayerHitboxes;
 vmCvar_t cg_debugBullets;
 
-#if defined(FEATURE_RATING) || defined(FEATURE_PRESTIGE)
+#if defined(FEATURE_RATING)
 // ratings scoreboard
 vmCvar_t cg_scoreboard;
 #endif
@@ -522,6 +524,7 @@ static cvarTable_t cvarTable[] =
 	{ &cg_refereePassword,                    "auth_refereePassword",                  "",            CVAR_TEMP,                    0 },
 
 	{ &cg_instanttapout,                      "cg_instanttapout",                      "0",           CVAR_ARCHIVE,                 0 },
+	{ &cg_allowSelfKillSpawnProtection,       "cg_allowSelfKillSpawnProtection",       "0",           CVAR_ARCHIVE,                 0 },
 	{ &cg_debugSkills,                        "cg_debugSkills",                        "0",           0,                            0 },
 	{ NULL,                                   "cg_etVersion",                          "",            CVAR_USERINFO | CVAR_ROM,     0 },
 #if 0
@@ -537,7 +540,8 @@ static cvarTable_t cvarTable[] =
 	{ &cl_waveoffset,                         "cl_waveoffset",                         "0",           CVAR_ROM,                     0 },
 
 	{ &cg_announcer,                          "cg_announcer",                          "1",           CVAR_ARCHIVE,                 0 },
-	{ &cg_reinforceTickTock,                  "cg_reinforceTickTock",                  "0",           CVAR_ARCHIVE,                 0 },
+	{ &cg_reinforceWarningTime,               "cg_reinforceWarningTime",               "0",           CVAR_ARCHIVE,                 0 },
+	{ &cg_reinforceWarningAudio,              "cg_reinforceWarningAudio",              "0",           CVAR_ARCHIVE,                 0 },
 	{ &cg_hitSounds,                          "cg_hitSounds",                          "1",           CVAR_ARCHIVE,                 0 },
 	{ &cg_locations,                          "cg_locations",                          "3",           CVAR_ARCHIVE,                 0 },
 	{ &cg_locationMaxChars,                   "cg_locationMaxChars",                   "0",           CVAR_ARCHIVE,                 0 },
@@ -574,7 +578,7 @@ static cvarTable_t cvarTable[] =
 
 	{ &cg_optimizePrediction,                 "cg_optimizePrediction",                 "1",           CVAR_ARCHIVE,                 0 },           // unlagged optimized prediction
 
-#if defined(FEATURE_RATING) || defined(FEATURE_PRESTIGE)
+#if defined(FEATURE_RATING)
 	{ &cg_scoreboard,                         "cg_scoreboard",                         "0",           CVAR_ARCHIVE,                 0 },
 #endif
 
