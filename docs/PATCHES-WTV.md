@@ -10,7 +10,7 @@ user-visible only: the internal identifiers keep their historical `wtv`
 naming (`cl_wtv*` cvars, `CL_WtvControl_*` functions, `cl_wtvcontrol.c`,
 and every wire-protocol field name are unchanged). The only wire change
 is the hello `version` value, which carries the product version string
-`WolfTV <WOLFTV_VERSION>` (currently `WolfTV 1.1.1`, taken from
+`WolfTV <WOLFTV_VERSION>` (currently `WolfTV 1.2.0`, taken from
 `cmake/ETLVersion.cmake`); the protocol `proto` number stays `1`.
 
 ### Versions
@@ -20,6 +20,7 @@ is the hello `version` value, which carries the product version string
 | 1.0.0 | Rebrand, agent protocol, asset pk3, Windows Win32 release |
 | 1.1.0 | New platforms: Linux x86_64, i386, aarch64 releases (+ debug-info tarballs, `wolftv-setup.sh`); hello version derived from `WOLFTV_VERSION` |
 | 1.1.1 | Packages bundle the unmodified ET:Legacy 2.83.2 mod pk3 (self-contained apart from game data); remote desktop mouse fix (`in_wtvMouseMode`, `in_wtvMouseDebug`) |
+| 1.2.0 | Engine rebased on the ET:Legacy **v2.86.2** release (merge, see "Upstream base and upgrade procedure"); bundles the 2.86.2 mod pk3; ET_VERSION now `ET Legacy 2.86-dirty ...`; remaining user-facing ET:Legacy dialog/error texts rebranded |
 
 Release notes per version live in `wolftv/release-notes/<version>.md`; the
 release job publishes that file (a generic text if it is missing).
@@ -62,7 +63,7 @@ at a time; a new incoming connection replaces the previous one.
 On agent connect, immediately:
 
 ```json
-{"ev":"hello","proto":1,"version":"WolfTV 1.1.1","caps":["exec","status","query","action","demo"]}
+{"ev":"hello","proto":1,"version":"WolfTV 1.2.0","caps":["exec","status","query","action","demo"]}
 ```
 
 Every 5 seconds and on any state transition:
@@ -387,6 +388,57 @@ With the feature off, no `getUpdateInfo` request is sent, the popup,
 and the `update` console command is a no-op. MOTD (`com_motd`) is a
 separate request and is unaffected. `update.c` itself is unchanged.
 
+Re-checked for v2.86.2: the release adds no new update or notification path.
+`com_updateavailable` is only set by `Com_UpdateInfoPacket`, which returns
+early because the update server address is never resolved without
+`FEATURE_AUTOUPDATE` (it stays `NA_BAD`), so neither the engine console nor
+the legacy mod UI can show "update available". MOTD (`com_motd 1`, upstream
+default) still sends one `getmotd` request to `motd.etlegacy.com` per client
+start and shows the returned text in the legacy main menu.
+
+## Upstream base and upgrade procedure
+
+| | |
+|---|---|
+| Upstream release | ET:Legacy **v2.86.2**, commit `fdb40f8706b4e5081bf721cdc5726b2791a6e1f9` |
+| Previous base | upstream master `a72a9bf9a` (626 commits after v2.83.2), WolfTV 1.0.0 - 1.1.1 |
+| Method | `git merge` of the release commit (published `wtv:` hashes are never rewritten) |
+
+Upstream tags are **never** fetched or pushed: a `v*` tag in the repo would
+make `git describe` (`cmake/ETLVersion.cmake`) succeed and change ET_VERSION,
+the protocol-visible version string. `git tag -l 'v*'` must stay empty.
+
+To move to a newer release `vX.Y.Z`:
+
+1. Branch off `wolffiles-tv` (the branch is the backup):
+   `git switch -c wtv-upgrade-etl-X.Y.Z wolffiles-tv`
+2. Fetch only the release commit, without tags, into a non-tag ref:
+   ```
+   git remote add upstream https://github.com/etlegacy/etlegacy.git   # once
+   git config remote.upstream.tagOpt --no-tags                          # once
+   git fetch --no-tags upstream refs/tags/vX.Y.Z:refs/upstream-release/vX.Y.Z
+   git tag -l 'v*'          # must print nothing
+   ```
+3. Review before merging: `git merge-tree --write-tree --name-only HEAD
+   'refs/upstream-release/vX.Y.Z^{commit}'` lists conflicts; diff the base
+   against the release for `src/qcommon/update.c`, `cl_console.c`,
+   `cl_cvars.c`, MOTD in `cl_main.c`, `sdl_input.c`, `cl_main.c`/`cl_parse.c`/
+   `cl_cgame.c`, `version.c/.h`, `ETLVersion.cmake`, `win_resource.rc`, CMake
+   options, and grep for new update/notification paths.
+4. Merge: `git merge --no-ff 'refs/upstream-release/vX.Y.Z^{commit}'` with a
+   `wtv:` message; resolve conflicts keeping upstream behaviour plus the wtv
+   code. Check that the WolfTV delta survived: the `+`/`-` lines of
+   `git diff <old-base> wolffiles-tv` and `git diff <release> HEAD` should
+   match apart from intended changes.
+5. CI pins: set `ETL_BASE_VERSION` and the `ETL_MOD_*` URL/zip/pk3 names and
+   both SHA-256 values in `.github/workflows/wolftv-client.yml` (compare the
+   zip hash with the checksum on etlegacy.com/download). ET_VERSION becomes
+   `ET Legacy <major>.<minor>-dirty <cpu> <date>`, checked by every build job.
+6. Bump `WOLFTV_VERSION`, update this file, `README.md` and
+   `wolftv/release-notes/<version>.md`; build locally and run
+   `./wolftv.x86_64 --version`; push the branch and run the workflow
+   (`gh workflow run wolftv-client.yml --ref <branch>`).
+
 ## Asset pk3 (`wolftv_assets.pk3`)
 
 `cmake/WolfTVAssets.cmake` (client builds only, target `wolftv_pk3`) packs
@@ -444,9 +496,9 @@ Outputs (push: artifacts kept 30 days; tag `wolftv-X.Y.Z`: release assets):
 
 | Asset | Content |
 |---|---|
-| `WolfTV-X.Y.Z-win-x86.zip` | `wolftv.exe`, `legacy/legacy_v2.83.2.pk3`, `legacy/wolftv_assets.pk3`, `COPYING.txt`, `README-WolfTV.txt` |
+| `WolfTV-X.Y.Z-win-x86.zip` | `wolftv.exe`, `legacy/legacy_v2.86.2.pk3`, `legacy/wolftv_assets.pk3`, `COPYING.txt`, `README-WolfTV.txt` |
 | `wolftv.pdb` | Windows debug symbols |
-| `WolfTV-X.Y.Z-linux-<arch>.tar.gz` | `wolftv.<arch>` (stripped), `legacy/legacy_v2.83.2.pk3`, `legacy/wolftv_assets.pk3`, `COPYING.txt`, `README-WolfTV.txt`, `wolftv-setup.sh` (755) |
+| `WolfTV-X.Y.Z-linux-<arch>.tar.gz` | `wolftv.<arch>` (stripped), `legacy/legacy_v2.86.2.pk3`, `legacy/wolftv_assets.pk3`, `COPYING.txt`, `README-WolfTV.txt`, `wolftv-setup.sh` (755) |
 | `WolfTV-X.Y.Z-linux-<arch>-debug.tar.gz` | `wolftv.<arch>.debug` (debug info) |
 
 Linux binaries are shipped stripped (`objcopy --strip-all`). The debug info
@@ -476,14 +528,14 @@ package holds anything else than listed above (no DLLs / shared libs). The
 
 `BUILD_MOD` is off, so the client build produces no `legacy` mod; without it
 a fresh install stops with "VM_Create on ui failed". Every package therefore
-ships the **unmodified** official ET:Legacy 2.83.2 mod pk3 (GPLv3) next to
+ships the **unmodified** official ET:Legacy 2.86.2 mod pk3 (GPLv3) next to
 `wolftv_assets.pk3`:
 
 | | |
 |---|---|
-| Source | `etlegacy-mod-v2.83.2.zip` from etlegacy.com, `https://www.etlegacy.com/download/file/712` (59,579,780 bytes) |
-| Archive SHA-256 | `e2eeed4036d07d29b4828564b5e697b5b61a41327feda4f8e3fd3f405336ef09` |
-| `legacy_v2.83.2.pk3` SHA-256 | `f57e553963bfb2b06d4889d30cf2f666c0f86dcec806f62197a9129c97c80502` (30,993,701 bytes) |
+| Source | `etlegacy-mod-v2.86.2.zip` from etlegacy.com, `https://www.etlegacy.com/download/file/797` (63,280,602 bytes) |
+| Archive SHA-256 | `f5b268f64c989c0060bb944649fbeee7be6d0b0c38b66b209cb362ad1dade741` (matches the checksum published on etlegacy.com/download) |
+| `legacy_v2.86.2.pk3` SHA-256 | `5cf7dceefa33a0551e401c9ea6a4dc6baaa15d641ac37a182b11cdeab26f9e46` (34,337,984 bytes) |
 | UI/cgame inside | `ui_mp_x86.dll`/`cgame_mp_x86.dll`, `ui.mp.{i386,x86_64,aarch64}.so`/`cgame.mp.*.so` (plus x64, macOS, Android) |
 
 The `mod-pk3` CI job downloads it once from the pinned URL, fails on any hash
@@ -496,15 +548,15 @@ llvmpipe, placeholder `etmain/pak0.pk3`, no game data) must log
 `VM_Create on ui`.
 
 The engine loads every pk3 in `legacy/` whatever its name; only the disabled
-autoupdater builds a `legacy_<version>.pk3` name, so the `2.83-dirty` version
+autoupdater builds a `legacy_<version>.pk3` name, so the `2.86-dirty` version
 string does not affect which mod pk3 is used. The mod sees the engine as
-`ETLEGACY_VERSION_INT` 283020000 (2.83.2). Game data (`pak0.pk3`-`pak2.pk3`)
+`ETLEGACY_VERSION_INT` 286020000 (2.86.2). Game data (`pak0.pk3`-`pak2.pk3`)
 is **not** included and must be copied from an original Wolfenstein: Enemy
 Territory installation into `etmain/`.
 
-Note: the WolfTV engine is based on upstream master 626 commits after the
-v2.83.2 tag (`VERSION.txt` still reads 2.83.2). ET:Legacy engines stay
-compatible with older legacy mods, which the smoke test confirms for the UI.
+Since 1.2.0 engine and bundled mod are the same ET:Legacy release (v2.86.2),
+so the mod's cgame/ui match the engine exactly. CI pins that release as
+`ETL_BASE_VERSION` and fails if `VERSION.txt` or `ETL_MOD_PK3` disagree.
 
 ### Linux runtime libraries (`wolftv-setup.sh`)
 
@@ -528,7 +580,7 @@ that name; the exe references it by name.
 
 `cmake/ETLVersion.cmake` runs `git describe` without `--match`. Lightweight
 tags are ignored by it, but an annotated tag of any name (also
-`wolftv-1.0.0`) would replace `2.83-dirty` in ET_VERSION and change the
+`wolftv-1.0.0`) would replace `2.86-dirty` in ET_VERSION and change the
 protocol-visible version string. CI rejects annotated tags and deletes all
 tags from its checkout before configuring. Locally: never create annotated
 tags (`git tag -a`/`-s`) in this repo and do not fetch upstream `v*` tags.

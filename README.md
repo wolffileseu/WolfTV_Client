@@ -1,7 +1,7 @@
 WolfTV
 ======
 
-**WolfTV 1.1.1 — based on [ET: Legacy](https://github.com/etlegacy/etlegacy) 2.83.2, licensed under the GPLv3.**
+**WolfTV 1.2.0 — based on [ET: Legacy](https://github.com/etlegacy/etlegacy) 2.86.2, licensed under the GPLv3.**
 
 WolfTV is a fork of the ET: Legacy client used by the wolffiles.eu WolfTV spectator/broadcast setup.
 All original copyright and license notices are retained (see [COPYING.txt](COPYING.txt) and the LICENSE
@@ -10,9 +10,9 @@ section below); the ET: Legacy documentation that follows still applies to the e
 What is different from upstream ET: Legacy:
 
 * The client binary is **`wolftv` / `wolftv.exe`** (upstream: `etl` / `etl.exe`).
-* Window title is "WolfTV"; banner/console show `WolfTV 1.1.1 (based on ET:Legacy, GPLv3)`.
+* Window title is "WolfTV"; banner/console show `WolfTV 1.2.0 (based on ET:Legacy, GPLv3)`.
 * Releases: Windows Win32 plus Linux x86_64, i386 and aarch64 (see `docs/PATCHES-WTV.md`).
-  Packages include the unmodified ET: Legacy 2.83.2 mod pk3 (`legacy/legacy_v2.83.2.pk3`, GPLv3);
+  Packages include the unmodified ET: Legacy 2.86.2 mod pk3 (`legacy/legacy_v2.86.2.pk3`, GPLv3);
   the original game data (`pak0.pk3`–`pak2.pk3`) is not included and must be copied from an
   original Wolfenstein: Enemy Territory installation into `etmain/`.
 * Engine contracts are unchanged: `etmain`, `legacy` and other `fs_game` dirs, pk3 names, cvar names,
