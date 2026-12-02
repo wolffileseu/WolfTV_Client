@@ -16,7 +16,8 @@ What is different from upstream ET: Legacy:
   the original game data (`pak0.pk3`–`pak2.pk3`) is not included and must be copied from an
   original Wolfenstein: Enemy Territory installation into `etmain/`.
 * Engine contracts are unchanged: `etmain`, `legacy` and other `fs_game` dirs, pk3 names, cvar names,
-  homepath and the `etVersion` string reported to servers still use the ET: Legacy names.
+  and homepath still use the ET: Legacy names. Servers see the client as `WolfTV <ver> <platform> <date>`
+  (`cl_wtvIdentity 0` restores the upstream `ET Legacy ...` identity; see `docs/PATCHES-WTV.md`).
 * `wtv:` commits add the WolfTV agent integration (query/action/demo features).
 
 > **Agent config:** the WolfTV agent (separate repo) starts the client by executable name via

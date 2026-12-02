@@ -11,7 +11,9 @@ naming (`cl_wtv*` cvars, `CL_WtvControl_*` functions, `cl_wtvcontrol.c`,
 and every wire-protocol field name are unchanged). The only wire change
 is the hello `version` value, which carries the product version string
 `WolfTV <WOLFTV_VERSION>` (currently `WolfTV 1.2.0`, taken from
-`cmake/ETLVersion.cmake`); the protocol `proto` number stays `1`.
+`cmake/ETLVersion.cmake`); the protocol `proto` number stays `1`. Towards
+game servers the client identifies itself as `WolfTV <ver> <cpu> <date>`
+(see "Client identity (`cl_wtvIdentity`)").
 
 ### Versions
 
@@ -20,7 +22,7 @@ is the hello `version` value, which carries the product version string
 | 1.0.0 | Rebrand, agent protocol, asset pk3, Windows Win32 release |
 | 1.1.0 | New platforms: Linux x86_64, i386, aarch64 releases (+ debug-info tarballs, `wolftv-setup.sh`); hello version derived from `WOLFTV_VERSION` |
 | 1.1.1 | Packages bundle the unmodified ET:Legacy 2.83.2 mod pk3 (self-contained apart from game data); remote desktop mouse fix (`in_wtvMouseMode`, `in_wtvMouseDebug`) |
-| 1.2.0 | Engine rebased on the ET:Legacy **v2.86.2** release (merge, see "Upstream base and upgrade procedure"); bundles the 2.86.2 mod pk3; ET_VERSION now `ET Legacy 2.86-dirty ...`; remaining user-facing ET:Legacy dialog/error texts rebranded; `com_motd` defaults to 0, default player name `WolfTV` |
+| 1.2.0 | Engine rebased on the ET:Legacy **v2.86.2** release (merge, see "Upstream base and upgrade procedure"); bundles the 2.86.2 mod pk3; ET_VERSION now `ET Legacy 2.86-dirty ...` (fallback), client identity `WolfTV <ver> <cpu> <date>` (`cl_wtvIdentity`); remaining user-facing ET:Legacy dialog/error texts rebranded; `com_motd` defaults to 0, default player name `WolfTV` |
 
 Release notes per version live in `wolftv/release-notes/<version>.md`; the
 release job publishes that file (a generic text if it is missing).
@@ -38,6 +40,7 @@ change them via `systeminfo`.
 | `cl_wtvFallback` | `1`     | If enabled, the fallback director takes over after 60 seconds of no agent contact. |
 | `cl_wtvFbMin`    | `120`   | Lower bound (seconds) for the director `follownext` cadence.     |
 | `cl_wtvFbMax`    | `300`   | Upper bound (seconds) for the director `follownext` cadence.     |
+| `cl_wtvIdentity` | `1`     | Client identity sent to servers. `1`: `WolfTV <ver> <cpu> <date>` and 2.60b-client mode; `0`: upstream `ET Legacy <ver> <cpu> <date>`. Not archived, settable at runtime (not `CVAR_INIT`), latched per connection. See "Client identity". |
 
 ### Continuous demo recording cvars
 
@@ -394,6 +397,64 @@ early because the update server address is never resolved without
 `FEATURE_AUTOUPDATE` (it stays `NA_BAD`), so neither the engine console nor
 the legacy mod UI can show "update available".
 
+## Client identity (`cl_wtvIdentity`)
+
+The client identifies itself to game servers through the `etVersion`
+userinfo key. With `cl_wtvIdentity 1` (default) it is
+`WolfTV <WOLFTV_VERSION> <cpu> <date>` (e.g. `WolfTV 1.2.0 linux-x86_64 Dec  2 2026`,
+`WOLFTV_IDENTITY` in `version.c`, built from `WOLFTV_VERSION`, `CPUSTRING`,
+`__DATE__`). With `cl_wtvIdentity 0` it is the upstream ET_VERSION
+`ET Legacy 2.86-dirty <cpu> <date>`. `--version` prints both
+(`Client:` and `Client (cl_wtvIdentity 0):`), `versionInfo` the active one.
+Attribution is unchanged (banner `based on ET:Legacy, GPLv3`, COPYING,
+headers).
+
+`cl_wtvIdentity` is not archived and not `CVAR_INIT`: the agent can set it
+at runtime before `connect`. While disconnected a change updates `etVersion`
+immediately; the value is latched when `connect` starts
+(`CL_WtvIdentity_Apply`, `cl_main.c`), a change while connected only prints a
+note and takes effect on the next connect.
+
+### 2.60b-client mode
+
+ET:Legacy servers recognise ET:Legacy clients only by the `ET Legacy` prefix
+of `etVersion` (`Com_ParseUA`, `common.c`, called from `sv_client.c`). With
+the WolfTV identity they treat the client as a vanilla 2.60b client
+(`agent.compatible` 0). The client decides its own encoding from the
+server's info `version`, so it would still see an ET:Legacy server as
+compatible, and both ends would disagree as soon as a string with bytes > 127
+is involved (netchan key and char strip in `sv_net_chan.c`/`cl_net_chan.c`,
+`MSG_EnableCharStrip`). Therefore, with `cl_wtvIdentity 1` latched,
+the client forces `clc.agent.compatible = 0` after parsing the server info:
+both ends use the existing, upstream-supported 2.60b path. No packet format
+or protocol number changes.
+
+Effects of the 2.60b mode: bytes > 127 (UTF-8 umlauts etc. in names/chat)
+become `.` in both directions (colour codes are unaffected; this also applies
+to names in `query` replies and action/kill events); the ET:Legacy
+authentication is not offered (it already required `ET Legacy v2.81.1+`,
+which the `-dirty` form never matched); the server uses the 30 s instead of
+10 s connection timeout. The legacy server mod does not treat vanilla
+clients differently (it only prints `etVersion` in the player list).
+`cl_wtvIdentity 0` restores the upstream identity and behaviour exactly.
+
+### Consumers of the identity string
+
+| Where | What is checked | With the WolfTV identity |
+|---|---|---|
+| `common.c` `Com_ParseUA` via `sv_client.c:705` (`etVersion`), `:2065` (`cg_etVersion`) | `strncmp` prefix `ET Legacy`; `sscanf` `ET Legacy v%d.%d.%d` for auth (>= 2.81.1) | server sees a 2.60b client; client matches it (2.60b mode, above) |
+| `sv_net_chan.c:146`, `sv_snapshot.c:1116/1182`, `sv_client.c:2352/2420`, `auth.c:688` | char strip, netchan key, usercmd hash key, timeout, auth prompt | consistent 2.60b path |
+| `q_shared.h` `MOD_CHECK_ETLEGACY` (legacy cgame `cg_main.c:2192`, ui `ui_main.c:8769`) | first 13 chars of `etVersion` == `ET Legacy v2.` | not matched - **unchanged**: the `ET Legacy 2.86-dirty` form never matched either (no `v`), so the bundled mod already ran in its vanilla-client mode (no unicode/custom fonts, `IS_FUNC_SUPPORTED` off). No other detection exists without changing the mod. |
+| legacy cgame `cg_main.c:2309` | sets `cg_etVersion` userinfo to the `version` cvar (`FAKE_VERSION`, `ET 2.60b ...`) for non-ETL clients | unchanged |
+| legacy server mod `g_cmds_ext.c:607` | prints `etVersion` in the player list | shows `WolfTV ...` |
+| `irc_client.c` CTCP VERSION / QUIT | identity text | active `etVersion` |
+| `--version`, `versionInfo` | display | see above |
+| `sv_main.c:750/836` server info `version`, `con_win32.c:292`, `sys_win32.c:1137` (crash dump), `common.c:3302` (config header), `db_sqlite3.c:280` | listen/dedicated server, local only | unchanged (ET_VERSION / Q3_VERSION) |
+| HTTP (`dl_main_curl.c`): User-Agent `ID_DOWNLOAD/2.0 <curl>` | no engine identity | unchanged; master (`getservers`) and auth requests carry no client version, MOTD (`version` = `ETLEGACY_VERSION_SHORT`) is off by default |
+
+Internal names (`PRODUCT_NAME`, `PRODUCT_LABEL`, homepath, cvars, pk3
+names) are unchanged; none of them leaks into the WolfTV identity.
+
 ## WolfTV defaults: no MOTD, player name
 
 - `com_motd` defaults to `0` (`src/qcommon/common.c`; upstream `1`): the
@@ -526,10 +587,12 @@ Release matrix (the client loads the mod's cgame/ui for its own architecture):
 | Linux `x86_64` | only mods that ship x86_64 binaries (legacy, etjump, etrun, nitmod, ...) |
 | Linux `aarch64` | only mods that ship aarch64 binaries (legacy) |
 
-Every build job fails if the WolfTV banner is wrong, if the ET_VERSION
-string (sent as `etVersion` userinfo and server info `version`) is not
-`ET Legacy <major>.<minor>-dirty <cpu> <date>` (`win-x86`, `linux-x86_64`,
-`linux-i386`, `linux-aarch64`), if autoupdate is enabled, or if the
+Every build job fails if the WolfTV banner is wrong, if the client identity
+(`--version` `Client:` line and the string in the binary) is not exactly
+`WolfTV <WOLFTV_VERSION> <cpu> <date>`, if the `cl_wtvIdentity 0` fallback
+(ET_VERSION) is not exactly `ET Legacy <major>.<minor>-dirty <cpu> <date>`
+(`win-x86`, `linux-x86_64`, `linux-i386`, `linux-aarch64`; the `meta` job
+pins `<major>.<minor>` via `ETL_BASE_VERSION`), if autoupdate is enabled, or if the
 package holds anything else than listed above (no DLLs / shared libs). The
 `meta` job rejects annotated tags and tags that differ from `WOLFTV_VERSION`.
 
