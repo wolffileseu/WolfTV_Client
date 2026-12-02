@@ -1,35 +1,148 @@
-WolfTV
-======
+<div align="center">
 
-**WolfTV 1.2.0 — based on [ET: Legacy](https://github.com/etlegacy/etlegacy) 2.86.2, licensed under the GPLv3.**
+<img src="wolftv/branding/logo.png" alt="WolfTV - Powered by Wolffiles.eu" width="560">
 
-WolfTV is a fork of the ET: Legacy client used by the wolffiles.eu WolfTV spectator/broadcast setup.
-All original copyright and license notices are retained (see [COPYING.txt](COPYING.txt) and the LICENSE
-section below); the ET: Legacy documentation that follows still applies to the engine.
+### The broadcast client for Wolfenstein: Enemy Territory
 
-What is different from upstream ET: Legacy:
+[![Build](https://github.com/wolffileseu/WolfTV_Client/actions/workflows/wolftv-client.yml/badge.svg?branch=wolffiles-tv)](https://github.com/wolffileseu/WolfTV_Client/actions/workflows/wolftv-client.yml)
+[![Release](https://img.shields.io/github/v/release/wolffileseu/WolfTV_Client?label=release&color=dc3c28)](https://github.com/wolffileseu/WolfTV_Client/releases/latest)
+[![Based on ET: Legacy 2.86.2](https://img.shields.io/badge/based%20on-ET%3A%20Legacy%202.86.2-555)](https://github.com/etlegacy/etlegacy)
+[![License: GPLv3](https://img.shields.io/badge/license-GPLv3-blue)](COPYING.txt)
+![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20x86__64%20%7C%20i386%20%7C%20aarch64-2b2b2b)
 
-* The client binary is **`wolftv` / `wolftv.exe`** (upstream: `etl` / `etl.exe`).
-* Window title is "WolfTV"; banner/console show `WolfTV 1.2.0 (based on ET:Legacy, GPLv3)`.
-* Releases: Windows Win32 plus Linux x86_64, i386 and aarch64 (see `docs/PATCHES-WTV.md`).
-  Packages include the unmodified ET: Legacy 2.86.2 mod pk3 (`legacy/legacy_v2.86.2.pk3`, GPLv3);
-  the original game data (`pak0.pk3`–`pak2.pk3`) is not included and must be copied from an
-  original Wolfenstein: Enemy Territory installation into `etmain/`.
-* Engine contracts are unchanged: `etmain`, `legacy` and other `fs_game` dirs, pk3 names, cvar names,
-  and homepath still use the ET: Legacy names. Servers see the client as `WolfTV <ver> <platform> <date>`
-  (`cl_wtvIdentity 0` restores the upstream `ET Legacy ...` identity; see `docs/PATCHES-WTV.md`).
-* Pure client: no built-in server (`map`/`devmap` do not exist; `WOLFTV_CLIENT_ONLY`).
-* WolfTV branding (`wolftv/branding/`, "Powered by Wolffiles.eu"): splash, window/exe icon,
-  legacy menus (`legacy/ui/*.menu`) and a connect/loading overlay for every mod (`cl_wtvBranding`).
-* `wtv:` commits add the WolfTV agent integration (query/action/demo features).
+**[Download](https://github.com/wolffileseu/WolfTV_Client/releases/latest)** ·
+**[Wolffiles.eu](https://wolffiles.eu)** ·
+**[Technical docs](docs/PATCHES-WTV.md)** ·
+**[Release notes](wolftv/release-notes/)**
 
-> **Agent config:** the WolfTV agent (separate repo) starts the client by executable name via
-> `et_path` / `et_exe_name`. Since the rename this must point to `wolftv.exe` — an agent still
-> configured for `etl.exe` will not find the client.
-
-Original game assets (`pak0.pk3` etc.) are not part of this repository and must never be committed.
+</div>
 
 ---
+
+WolfTV is the spectator and broadcast client behind **Wolffiles.eu WolfTV**. It is a fork of the
+[ET: Legacy](https://github.com/etlegacy/etlegacy) client that a local agent can drive: it joins
+servers, follows the action, records gap-free demos and reports what happens in the game. You can
+also run it as a normal ET client with its own look.
+
+<p align="center">
+  <img src="docs/images/wolftv-main-menu.png" alt="WolfTV main menu" width="820">
+</p>
+
+## ✨ Highlights
+
+| | |
+|---|---|
+| 📡 **Agent control** | A local JSON-over-TCP channel (`127.0.0.1` only, optional token) lets the WolfTV agent query the game, run commands and receive live events. It is completely off for normal players (`cl_wtvPort 0`). |
+| 🎯 **Action events** | Kills, revives, dynamite, objectives, constructions and round start/end are reported live with the server time, so the director can cut to where the fight is and find the moment in the demo. |
+| 🎬 **Gap-free demo recording** | Continuous, segmented `dm_84` recording with no gap between segments. The newest segments are kept on disk as a ring. |
+| 🎥 **Fallback director** | If the agent goes quiet, the client keeps spectating on its own and follows other players at random intervals. |
+| 🖥️ **Remote desktop friendly** | The menu mouse switches to absolute mode by itself under RDP, xrdp and VNC. |
+| 🐺 **WolfTV look everywhere** | WolfTV splash, window icon, main and Esc menus, plus a *Powered by Wolffiles.eu* overlay on every connect and loading screen. Server menus cannot replace it. |
+| 🔒 **Pure client** | No built-in server, no ET: Legacy auto-updater and no message-of-the-day request. |
+| 🤝 **Compatible** | Same engine as ET: Legacy 2.86.2: original ET 2.60b servers, the Legacy mod and the usual mods all work. |
+
+## 📦 Install
+
+1. Download the package for your system from the
+   **[latest release](https://github.com/wolffileseu/WolfTV_Client/releases/latest)**:
+
+   | System | Package |
+   |---|---|
+   | Windows | `WolfTV-<version>-win-x86.zip` |
+   | Linux 64-bit | `WolfTV-<version>-linux-x86_64.tar.gz` |
+   | Linux 32-bit (runs every mod) | `WolfTV-<version>-linux-i386.tar.gz` |
+   | Linux ARM 64-bit | `WolfTV-<version>-linux-aarch64.tar.gz` |
+
+2. Unpack it into a folder of its own.
+3. Copy **`pak0.pk3`, `pak1.pk3` and `pak2.pk3`** from an original Wolfenstein: Enemy Territory
+   installation into `etmain/`. The game data is not included and must never be committed here.
+4. Start **`wolftv.exe`** (Windows) or **`./wolftv.x86_64`**, `./wolftv.i386` or `./wolftv.aarch64` (Linux).
+   On Linux, `./wolftv-setup.sh --check` lists any missing system libraries, and `./wolftv-setup.sh`
+   installs them.
+
+<details>
+<summary><b>What is in the package?</b></summary>
+
+```
+wolftv(.exe)                  the client
+legacy/legacy_v2.86.2.pk3     unmodified ET: Legacy 2.86.2 mod (GPLv3)
+legacy/wolftv_assets.pk3      WolfTV assets
+legacy/ui/*.menu              WolfTV menus
+COPYING.txt                   GPLv3 license
+README-WolfTV.txt             short install notes
+wolftv-setup.sh               Linux only: system library check/installer
+```
+</details>
+
+> **Agent config:** the WolfTV agent starts the client by executable name (`et_path` /
+> `et_exe_name`). It must point to `wolftv.exe`. An agent still configured for `etl.exe`
+> will not find the client.
+
+## ⚙️ Settings
+
+All WolfTV settings start with `cl_wtv`. Normal players never need to change them.
+
+| Cvar | Default | What it does |
+|---|---|---|
+| `cl_wtvPort` | `0` | Agent control port on `127.0.0.1`. `0` turns the agent channel off. |
+| `cl_wtvToken` | *(empty)* | Optional shared secret for the agent. |
+| `cl_wtvTitle` | *(empty)* | Custom window title, handy for OBS window capture. |
+| `cl_wtvFallback` | `1` | Fallback director when the agent is silent for 60 seconds. |
+| `cl_wtvDemo` | `0` | Continuous demo recording (`cl_wtvDemoSecs`, `cl_wtvDemoKeep`, `cl_wtvDemoDir`). |
+| `cl_wtvIdentity` | `1` | `1`: servers see `WolfTV <version>`. `0`: they see the original ET: Legacy identity. |
+| `cl_wtvBranding` | `1` | WolfTV overlay on the connect and loading screens. |
+| `in_wtvMouseMode` | `2` | Menu mouse: `2` automatic, `1` always absolute, `0` stock. |
+
+The full reference, including the agent wire protocol, is in **[docs/PATCHES-WTV.md](docs/PATCHES-WTV.md)**.
+
+## 🛠️ Building
+
+WolfTV builds like ET: Legacy (see [Compile and install](#compile-and-install) below). The
+WolfTV defaults are already set in CMake:
+
+```sh
+git clone https://github.com/wolffileseu/WolfTV_Client.git
+cd WolfTV_Client
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j
+```
+
+Releases are built by GitHub Actions ([`wolftv-client.yml`](.github/workflows/wolftv-client.yml)).
+Branch: `wolffiles-tv`, release tags: `wolftv-X.Y.Z`. The process is in the technical docs.
+
+## ❤️ Credits & license
+
+WolfTV is built on the excellent work of the **[ET: Legacy team](https://www.etlegacy.com)**, on
+**Wolfenstein: Enemy Territory** by Splash Damage and id Software, released under the GPLv3, and
+on the ET community. WolfTV is licensed under the **GNU GPL v3**, like ET: Legacy. All original
+copyright and license notices are kept: see [COPYING.txt](COPYING.txt) and the license section
+below. The `wtv:` commits are the WolfTV changes. Everything else is upstream ET: Legacy.
+
+<div align="center">
+<img src="wolftv/branding/powered.png" alt="Powered by Wolffiles.eu" width="320">
+</div>
+
+---
+
+<details>
+<summary><b>For developers: what differs from upstream ET: Legacy</b></summary>
+
+* The client binary is **`wolftv` / `wolftv.exe`** (upstream: `etl` / `etl.exe`). The window title is
+  "WolfTV", and the banner/console show `WolfTV 1.2.0 (based on ET:Legacy, GPLv3)`.
+* Engine contracts are unchanged: `etmain`, `legacy` and other `fs_game` dirs, pk3 names, cvar names
+  and the homepath still use the ET: Legacy names. Servers see the client as `WolfTV <ver> <platform> <date>`
+  (`cl_wtvIdentity 0` restores the upstream `ET Legacy ...` identity).
+* Pure client: there is no built-in server (`map`/`devmap` do not exist; `WOLFTV_CLIENT_ONLY`).
+* WolfTV branding (`wolftv/branding/`): the images are compiled into the client. It covers the splash,
+  the window/exe icon, the legacy menus (`legacy/ui/*.menu`) and the connect/loading overlay
+  (`cl_wtvBranding`).
+* Packages include the unmodified ET: Legacy 2.86.2 mod pk3 (`legacy/legacy_v2.86.2.pk3`, GPLv3).
+</details>
+
+<br>
+
+<div align="center"><sub>The original ET: Legacy README follows. It still applies to the engine.</sub></div>
+
 
 ET: Legacy [![CI](https://github.com/etlegacy/etlegacy/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/etlegacy/etlegacy/actions/workflows/ci.yml?query=branch%3Amaster) [![ETLBuild](https://github.com/etlegacy/etlegacy/actions/workflows/build.yml/badge.svg?branch=master)](https://github.com/etlegacy/etlegacy/actions/workflows/build.yml) [![etlegacy](https://snapcraft.io/etlegacy/badge.svg)](https://snapcraft.io/etlegacy)  [![Analysis status](https://scan.coverity.com/projects/1160/badge.svg)](https://scan.coverity.com/projects/1160)  
 [![chat](https://img.shields.io/discord/260750790203932672.svg?logo=discord)](https://discord.gg/UBAZFys)
