@@ -497,6 +497,8 @@ void CL_TranslateStringMod(const char *string, char *dest_buffer);
 void CL_OpenURL(const char *url);
 
 void CL_Record(const char *name);
+void CL_RecordEx(const char *name, qboolean homeRoot); /* wtv */
+void CL_PlayDemo_f(void); /* wtv: wtvdemo hands its absolute path to it */
 
 void CL_RegisterConsoleFont(void);
 void CL_SetConsoleScale(float factor);

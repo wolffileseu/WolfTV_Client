@@ -10,7 +10,7 @@ user-visible only: the internal identifiers keep their historical `wtv`
 naming (`cl_wtv*` cvars, `CL_WtvControl_*` functions, `cl_wtvcontrol.c`,
 and every wire-protocol field name are unchanged). The only wire change
 is the hello `version` value, which carries the product version string
-`WolfTV <WOLFTV_VERSION>` (currently `WolfTV 1.2.1`, taken from
+`WolfTV <WOLFTV_VERSION>` (currently `WolfTV 1.3.0`, taken from
 `cmake/ETLVersion.cmake`); the protocol `proto` number stays `1`. Towards
 game servers the client identifies itself as `WolfTV <ver> <cpu> <date>`
 (see "Client identity (`cl_wtvIdentity`)").
@@ -24,6 +24,7 @@ game servers the client identifies itself as `WolfTV <ver> <cpu> <date>`
 | 1.1.1 | Packages bundle the unmodified ET:Legacy 2.83.2 mod pk3 (self-contained apart from game data); remote desktop mouse fix (`in_wtvMouseMode`, `in_wtvMouseDebug`) |
 | 1.2.0 | Engine rebased on the ET:Legacy **v2.86.2** release (merge, see "Upstream base and upgrade procedure"); bundles the 2.86.2 mod pk3; ET_VERSION now `ET Legacy 2.86-dirty ...` (fallback), client identity `WolfTV <ver> <cpu> <date>` (`cl_wtvIdentity`); remaining user-facing ET:Legacy dialog/error texts rebranded; `com_motd` defaults to 0, default player name `WolfTV`; pure client without built-in server (`WOLFTV_CLIENT_ONLY`); WolfTV branding: menus, connect/loading overlay (`cl_wtvBranding`), splash, window/exe icon |
 | 1.2.1 | WolfTV credits and changelog pages in the legacy menus (`credits_wolftv`, `wolftv_changelog_*`, generated from `wolftv/changelog/`); continuous demo segments no longer set `cl_demorecording`/`cl_demofilename` (no "RECORDING demo ..." line from the mod on the stream) |
+| 1.3.0 | Replay support for the agent: demo root `fs_homepath/<cl_wtvDemoPath>/<mod>/` (was `fs_homepath/fs_game/<cl_wtvDemoDir>/`), `mod` in `demo` events, `path` = `<mod>/<file>`, new `wtvdemo` command and cap |
 
 Release notes per version live in `wolftv/release-notes/<version>.md`; the
 release job publishes that file (a generic text if it is missing).
@@ -54,7 +55,8 @@ so they are completely inert for normal players.
 |------------------|------------|---------------------------------------------------------------|
 | `cl_wtvDemo`     | `0`        | `1` enables continuous, gap-free segmented recording while `CA_ACTIVE`. |
 | `cl_wtvDemoSecs` | `120`      | Segment length in seconds (floored to 5).                     |
-| `cl_wtvDemoDir`  | `wtvdemos` | Sub-directory under `fs_homepath/fs_game` where segments are written. |
+| `cl_wtvDemoPath` | `wtvdemos` | Demo root under `fs_homepath` (not under `fs_game`); segments go to `<root>/<mod>/`. Relative, `[A-Za-z0-9._-]` components separated by `/`; anything else falls back to `wtvdemos`. Must match the agent's `replay_demo_dir`. |
+| `cl_wtvDemoDir`  | `""`       | Pre-1.3.0 name of the root, used only when `cl_wtvDemoPath` is empty. |
 | `cl_wtvDemoKeep` | `10`       | Ring size: only the newest N segments are kept on disk.       |
 
 ## Wire protocol
@@ -68,7 +70,7 @@ at a time; a new incoming connection replaces the previous one.
 On agent connect, immediately:
 
 ```json
-{"ev":"hello","proto":1,"version":"WolfTV 1.2.1","caps":["exec","status","query","action","demo"]}
+{"ev":"hello","proto":1,"version":"WolfTV 1.3.0","caps":["exec","status","query","action","demo","wtvdemo"]}
 ```
 
 Every 5 seconds and on any state transition:
@@ -222,14 +224,17 @@ timeline that lines up with the `action` `svtime` values:
 
 ```json
 {"ev":"demo","state":"start","file":"wtv_oasis_1200000.dm_84",
- "path":"wtvdemos/wtv_oasis_1200000.dm_84","map":"oasis","seg_start_svtime":1200000}
+ "path":"legacy/wtv_oasis_1200000.dm_84","mod":"legacy","map":"oasis","seg_start_svtime":1200000}
 {"ev":"demo","state":"stop","file":"wtv_oasis_1200000.dm_84",
- "path":"wtvdemos/wtv_oasis_1200000.dm_84","seg_start_svtime":1200000,"seg_end_svtime":1320000}
+ "path":"legacy/wtv_oasis_1200000.dm_84","mod":"legacy","seg_start_svtime":1200000,"seg_end_svtime":1320000}
 ```
 
-`file` is the segment basename; `path` is relative to `fs_homepath/fs_game`
-so the agent can resolve the file on disk. See **Continuous demo
-recording** below for the naming and ring rules.
+`file` is the segment basename; `path` is `<mod>/<file>`, relative to the
+demo root `fs_homepath/<cl_wtvDemoPath>`, and is exactly the argument of
+`wtvdemo`; `mod` is the `fs_game` that recorded the segment (`etmain` when
+`fs_game` is empty) - only that mod can play the demo back, so the agent
+starts its replay instance with it. (Before 1.3.0: no `mod`, and `path` was
+`wtvdemos/<file>` relative to `fs_homepath/fs_game`.)
 
 ### Agent -> Client (commands)
 
@@ -252,6 +257,21 @@ are appended to the console via `Cbuf_AddText`; lines starting with
 `follow ` are additionally tracked to populate the status `following`
 field. Unknown keys and unknown command names are ignored silently for
 forward compatibility. Lines longer than 1024 bytes are dropped.
+
+### `wtvdemo` (replay)
+
+`wtvdemo <mod>/<file>` (console command, registered only when
+`cl_wtvPort > 0`; the agent sends it as an `exec` line) plays a segment from
+the demo root `fs_homepath/<cl_wtvDemoPath>/<mod>/<file>`, which the stock
+`demo` command (only `fs_game/demos/`) cannot reach. A bare `<file>` means
+the current `fs_game`. The argument is validated like the agent's
+`validDemoPath`: `<mod>/<file>` with exactly one directory level or a bare
+`<file>`, every component `[A-Za-z0-9._-]`, never `.`/`..`, at most 128
+characters - no absolute paths, backslashes, spaces or console
+metacharacters. The file is then handed to the stock `demo` command as an
+absolute path (`fs_homepath` must be absolute). The agent's replay instance
+runs with the recording mod as `fs_game` and the live instance's
+`fs_homepath`, so the demo's pk3s are found. Caps advertise `wtvdemo`.
 
 ## Fallback director
 
@@ -289,10 +309,14 @@ without `cl_wtvDemo` behaves as upstream.
 ### Segment naming
 
 ```
-<cl_wtvDemoDir>/wtv_<mapname>_<segStartSvTime>.<demoext>
+<fs_homepath>/<cl_wtvDemoPath>/<mod>/wtv_<mapname>_<segStartSvTime>.<demoext>
 ```
 
-e.g. `wtvdemos/wtv_oasis_1200000.dm_84`. The map name is sanitised to
+e.g. `wtvdemos/legacy/wtv_oasis_1200000.dm_84` under `fs_homepath`. One root
+for all mods, one directory per mod (`fs_game`, `etmain` if empty): mod and
+map names can both contain underscores, so the mod is a path component, not
+part of the file name. Written with `CL_RecordEx(..., homeRoot = qtrue)`
+(`FS_SV_FOpenFileWrite`, relative to `fs_homepath` itself). The map name is sanitised to
 `[A-Za-z0-9_-]`. `<demoext>` is derived from `DEMOEXT` + `PROTOCOL_VERSION`
 at runtime (`dm_84` for protocol 84), not hardcoded. Encoding
 `segStartSvTime` in the name lets the agent seek: an action at `svtime X`
@@ -301,9 +325,11 @@ exceeding `X`, at offset `X − seg_start_svtime` ms.
 
 ### Ring
 
-After each start/stop the directory is pruned to the newest
-`cl_wtvDemoKeep` segments. Segments are ordered by the `svtime` encoded in
-their filename (largest = newest) and the rest are deleted via `FS_Delete`.
+After each start/stop the current mod's directory
+(`<root>/<mod>/`) is pruned to the newest `cl_wtvDemoKeep` segments.
+Segments are ordered by the `svtime` encoded in their filename (largest =
+newest) and the rest are deleted; only `wtv_*` segment files are touched.
+Directories of other mods keep their segments until that mod records again.
 Because the svtime resets per map, ordering is exact within a map/session;
 if this matters across many map changes the agent should reconcile using
 the `demo` start/stop events it received.
@@ -337,6 +363,8 @@ are still written and the ring maintained.
 - `src/sdl/sdl_glimp.c`
   - `SDL_CreateWindow` — uses `cl_wtvTitle` when non-empty.
   - `GLimp_SplashImage` — WolfTV splash; window icon from `sdl_wtvicon.h` (see "Branding").
+- `src/client/cl_demo.c`
+  - `CL_RecordEx` — `CL_Record` with `homeRoot`: write relative to `fs_homepath` (demo root).
 - `src/client/cl_main.c` / `cl_scrn.c` (branding, see "Branding")
   - `CL_InitRef` — renderer `FS_FOpenFileRead`/`FS_ReadFile`/`FS_FreeFile` serve `gfx/wolftv/`.
   - `CL_InitRenderer` — `CL_WtvBranding_Register()` (overlay shaders, `cl_wtvBranding`).
@@ -414,7 +442,7 @@ the legacy mod UI can show "update available".
 
 The client identifies itself to game servers through the `etVersion`
 userinfo key. With `cl_wtvIdentity 1` (default) it is
-`WolfTV <WOLFTV_VERSION> <cpu> <date>` (e.g. `WolfTV 1.2.1 linux-x86_64 Dec  2 2026`,
+`WolfTV <WOLFTV_VERSION> <cpu> <date>` (e.g. `WolfTV 1.3.0 linux-x86_64 Dec  2 2026`,
 `WOLFTV_IDENTITY` in `version.c`, built from `WOLFTV_VERSION`, `CPUSTRING`,
 `__DATE__`). With `cl_wtvIdentity 0` it is the upstream ET_VERSION
 `ET Legacy 2.86-dirty <cpu> <date>`. `--version` prints both

@@ -35,6 +35,7 @@ also run it as a normal ET client with its own look.
 | 📡 **Agent control** | A local JSON-over-TCP channel (`127.0.0.1` only, optional token) lets the WolfTV agent query the game, run commands and receive live events. It is completely off for normal players (`cl_wtvPort 0`). |
 | 🎯 **Action events** | Kills, revives, dynamite, objectives, constructions and round start/end are reported live with the server time, so the director can cut to where the fight is and find the moment in the demo. |
 | 🎬 **Gap-free demo recording** | Continuous, segmented `dm_84` recording with no gap between segments, invisible on the stream. The newest segments are kept on disk as a ring. |
+| ⏪ **Instant replays** | The agent can replay any highlight from the recorded demos on a second WolfTV instance (`wtvdemo`), then cut back to live. |
 | 🎥 **Fallback director** | If the agent goes quiet, the client keeps spectating on its own and follows other players at random intervals. |
 | 🖥️ **Remote desktop friendly** | The menu mouse switches to absolute mode by itself under RDP, xrdp and VNC. |
 | 🐺 **WolfTV look everywhere** | WolfTV splash, window icon, main and Esc menus, WolfTV credits and changelog, plus a *Powered by Wolffiles.eu* overlay on every connect and loading screen. Server menus cannot replace it. |
@@ -88,7 +89,8 @@ All WolfTV settings start with `cl_wtv`. Normal players never need to change the
 | `cl_wtvToken` | *(empty)* | Optional shared secret for the agent. |
 | `cl_wtvTitle` | *(empty)* | Custom window title, handy for OBS window capture. |
 | `cl_wtvFallback` | `1` | Fallback director when the agent is silent for 60 seconds. |
-| `cl_wtvDemo` | `0` | Continuous demo recording (`cl_wtvDemoSecs`, `cl_wtvDemoKeep`, `cl_wtvDemoDir`). |
+| `cl_wtvDemo` | `0` | Continuous demo recording (`cl_wtvDemoSecs`, `cl_wtvDemoKeep`). |
+| `cl_wtvDemoPath` | `wtvdemos` | Demo folder under the homepath, one sub-folder per mod. Must match the agent's `replay_demo_dir`. |
 | `cl_wtvIdentity` | `1` | `1`: servers see `WolfTV <version>`. `0`: they see the original ET: Legacy identity. |
 | `cl_wtvBranding` | `1` | WolfTV overlay on the connect and loading screens. |
 | `in_wtvMouseMode` | `2` | Menu mouse: `2` automatic, `1` always absolute, `0` stock. |
@@ -128,7 +130,7 @@ below. The `wtv:` commits are the WolfTV changes. Everything else is upstream ET
 <summary><b>For developers: what differs from upstream ET: Legacy</b></summary>
 
 * The client binary is **`wolftv` / `wolftv.exe`** (upstream: `etl` / `etl.exe`). The window title is
-  "WolfTV", and the banner/console show `WolfTV 1.2.1 (based on ET:Legacy, GPLv3)`.
+  "WolfTV", and the banner/console show `WolfTV 1.3.0 (based on ET:Legacy, GPLv3)`.
 * Engine contracts are unchanged: `etmain`, `legacy` and other `fs_game` dirs, pk3 names, cvar names
   and the homepath still use the ET: Legacy names. Servers see the client as `WolfTV <ver> <platform> <date>`
   (`cl_wtvIdentity 0` restores the upstream `ET Legacy ...` identity).

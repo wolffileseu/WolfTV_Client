@@ -1,0 +1,5 @@
+^dWolfTV 1.3.0
+
+* Instant replays: the WolfTV agent can now replay highlights from the recorded demos (^8wtvdemo^9)
+* Demos are stored in one folder for all mods: ^8<homepath>/wtvdemos/<mod>/^9 (^8cl_wtvDemoPath^9)
+* Every recorded demo segment reports the mod that recorded it

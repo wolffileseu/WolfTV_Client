@@ -96,7 +96,8 @@ static cvar_t *cl_wtvToken    = NULL;
 /* Continuous demo recording (PART 2) - all inert unless cl_wtvPort > 0 */
 static cvar_t *cl_wtvDemo     = NULL; /* 1 = enable continuous recording */
 static cvar_t *cl_wtvDemoSecs = NULL; /* segment length in seconds */
-static cvar_t *cl_wtvDemoDir  = NULL; /* subdir under fs_homepath/fs_game */
+static cvar_t *cl_wtvDemoPath = NULL; /* demo root under fs_homepath, one subdir per mod */
+static cvar_t *cl_wtvDemoDir  = NULL; /* pre-1.3.0 name of the root, used if cl_wtvDemoPath is "" */
 static cvar_t *cl_wtvDemoKeep = NULL; /* ring size: newest N segments kept */
 
 static qboolean wtv_initialized = qfalse;
@@ -133,7 +134,8 @@ static int wtv_lastServerTime = 0;
 /* Continuous demo recording state (PART 2) */
 static qboolean wtv_demoRecording      = qfalse;
 static char     wtv_demoFile[MAX_QPATH]  = { 0 }; /* current segment basename */
-static char     wtv_demoPath[MAX_OSPATH] = { 0 }; /* dir/basename relative to fs_game */
+static char     wtv_demoPath[MAX_OSPATH] = { 0 }; /* <mod>/<basename>, relative to the demo root */
+static char     wtv_demoMod[MAX_QPATH]   = { 0 }; /* fs_game that records the current segment */
 static char     wtv_demoMap[MAX_QPATH]   = { 0 }; /* map of the current segment */
 static int      wtv_demoSegStartSvTime   = 0;
 static int      wtv_demoSegStartMs       = 0;
@@ -371,7 +373,7 @@ static void WTV_SendHello(void)
 
 	Com_sprintf(line, sizeof(line),
 	            "{\"ev\":\"hello\",\"proto\":%d,\"version\":\"%s\","
-	            "\"caps\":[\"exec\",\"status\",\"query\",\"action\",\"demo\"]}",
+	            "\"caps\":[\"exec\",\"status\",\"query\",\"action\",\"demo\",\"wtvdemo\"]}",
 	            WTV_PROTO_VERSION, WTV_VERSION_STR);
 	WTV_QueueLine(line);
 	wtv_helloSent = qtrue;
@@ -1670,12 +1672,130 @@ static int WTV_DemoNameSvTime(const char *name)
 }
 
 /**
+ * @brief One component of a demo path: non-empty, [A-Za-z0-9._-] only, never
+ *        "." or "..". Mirrors the agent's validPathSegment.
+ */
+static qboolean WTV_ValidPathSegment(const char *s, size_t len)
+{
+	size_t i;
+
+	if (len == 0 || (len == 1 && s[0] == '.') || (len == 2 && s[0] == '.' && s[1] == '.'))
+	{
+		return qfalse;
+	}
+	for (i = 0; i < len; i++)
+	{
+		char c = s[i];
+		if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+		      || c == '.' || c == '_' || c == '-'))
+		{
+			return qfalse;
+		}
+	}
+	return qtrue;
+}
+
+/**
+ * @brief Argument of `wtvdemo`: "<mod>/<file>" (exactly one directory level) or
+ *        a bare "<file>", each segment WTV_ValidPathSegment, at most 128 chars.
+ *        Mirrors the agent's validDemoPath: the value arrives over the pipeline
+ *        and becomes a file path, so it is never trusted.
+ */
+static qboolean WTV_ValidDemoRelPath(const char *p)
+{
+	const char *slash;
+	size_t     len;
+
+	if (!p || !p[0])
+	{
+		return qfalse;
+	}
+	len = strlen(p);
+	if (len > 128)
+	{
+		return qfalse;
+	}
+	slash = strchr(p, '/');
+	if (!slash)
+	{
+		return WTV_ValidPathSegment(p, len);
+	}
+	if (strchr(slash + 1, '/'))
+	{
+		return qfalse; /* more than one directory level */
+	}
+	return WTV_ValidPathSegment(p, (size_t)(slash - p))
+	       && WTV_ValidPathSegment(slash + 1, strlen(slash + 1));
+}
+
+/**
+ * @brief The demo root, relative to fs_homepath: cl_wtvDemoPath, else the
+ *        pre-1.3.0 cl_wtvDemoDir, else "wtvdemos". One or more
+ *        WTV_ValidPathSegment components separated by '/'; anything else
+ *        (absolute paths, "..", drive letters, backslashes) falls back to
+ *        "wtvdemos".
+ */
+static const char *WTV_DemoRoot(void)
+{
+	const char *root = (cl_wtvDemoPath && cl_wtvDemoPath->string[0]) ? cl_wtvDemoPath->string
+	                   : (cl_wtvDemoDir && cl_wtvDemoDir->string[0]) ? cl_wtvDemoDir->string : "wtvdemos";
+	const char *seg = root;
+	const char *end;
+
+	if (strlen(root) > 64)
+	{
+		return "wtvdemos";
+	}
+	for (;;)
+	{
+		end = strchr(seg, '/');
+		if (!WTV_ValidPathSegment(seg, end ? (size_t)(end - seg) : strlen(seg)))
+		{
+			Com_DPrintf("wtv demo: invalid demo root '%s', using wtvdemos\n", root);
+			return "wtvdemos";
+		}
+		if (!end)
+		{
+			return root;
+		}
+		seg = end + 1;
+	}
+}
+
+/**
+ * @brief The mod (fs_game) that records: its directory under the demo root and
+ *        the "mod" the agent launches the replay instance with. "etmain" when
+ *        fs_game is empty; characters outside [A-Za-z0-9._-] are dropped.
+ */
+static void WTV_DemoModName(char *dest, size_t destSize)
+{
+	const char *game = Cvar_VariableString("fs_game");
+	size_t     o     = 0;
+
+	while (game && *game && o + 1 < destSize)
+	{
+		char c = *game++;
+		if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+		    || c == '.' || c == '_' || c == '-')
+		{
+			dest[o++] = c;
+		}
+	}
+	dest[o] = '\0';
+	if (!WTV_ValidPathSegment(dest, o))
+	{
+		Q_strncpyz(dest, BASEGAME, destSize);
+	}
+}
+
+/**
  * @brief Enforce the segment ring: keep only the cl_wtvDemoKeep newest segments
- *        (by the svtime encoded in the name) in cl_wtvDemoDir, delete the rest.
+ *        (by the svtime encoded in the name) in the current mod's directory
+ *        under the demo root (fs_homepath/<root>/<mod>), delete the rest.
  */
 static void WTV_DemoRing(void)
 {
-	const char *dir;
+	char        dir[MAX_OSPATH];
 	char        ext[16];
 	char        **files;
 	int         numFiles = 0;
@@ -1688,19 +1808,19 @@ static void WTV_DemoRing(void)
 		keep = 1;
 	}
 
-	dir = cl_wtvDemoDir ? cl_wtvDemoDir->string : "wtvdemos";
-	if (!dir[0])
+	if (!wtv_demoMod[0])
 	{
-		dir = "wtvdemos";
+		return;
 	}
+	Q_strncpyz(dir, FS_BuildOSPath(Cvar_VariableString("fs_homepath"), WTV_DemoRoot(), wtv_demoMod), sizeof(dir));
 	Com_sprintf(ext, sizeof(ext), ".%s", WTV_DemoExt());
 
-	files = FS_ListFiles(dir, ext, &numFiles);
+	files = Sys_ListFiles(dir, ext, NULL, &numFiles, qfalse);
 	if (!files || numFiles <= keep)
 	{
 		if (files)
 		{
-			FS_FreeFileList(files);
+			Sys_FreeFileList(files);
 		}
 		return;
 	}
@@ -1724,22 +1844,31 @@ static void WTV_DemoRing(void)
 		}
 	}
 
-	/* delete everything past the newest `keep` */
+	/* delete everything past the newest `keep` (only our own wtv_* segments) */
 	for (i = keep; i < numFiles; i++)
 	{
-		char rel[MAX_OSPATH];
-		Com_sprintf(rel, sizeof(rel), "%s/%s", dir, files[i]);
-		Com_DPrintf("wtv demo: ring deleting %s\n", rel);
-		FS_Delete(rel);
+		char path[MAX_OSPATH];
+
+		if (WTV_DemoNameSvTime(files[i]) < 0)
+		{
+			continue;
+		}
+		Com_sprintf(path, sizeof(path), "%s%c%s", dir, PATH_SEP, files[i]);
+		Com_DPrintf("wtv demo: ring deleting %s\n", path);
+		if (Sys_Remove(path) != 0)
+		{
+			Com_DPrintf("wtv demo: cannot delete %s\n", path);
+		}
 	}
 
-	FS_FreeFileList(files);
+	Sys_FreeFileList(files);
 }
 
 /**
  * @brief Announce a segment start/stop on the pipeline so the agent has a
- *        timeline. Includes both the basename ("file") and the game-relative
- *        path ("path") so the agent can resolve it under fs_homepath/fs_game.
+ *        timeline: the basename ("file"), the path relative to the demo root
+ *        ("path" = "<mod>/<file>", the argument of `wtvdemo`) and the mod that
+ *        records it ("mod" - only that mod can play the demo back).
  */
 static void WTV_DemoAnnounce(qboolean start, int segEndSvTime)
 {
@@ -1747,27 +1876,30 @@ static void WTV_DemoAnnounce(qboolean start, int segEndSvTime)
 	char fileEsc[MAX_QPATH * 2 + 4];
 	char pathEsc[MAX_OSPATH * 2 + 4];
 	char mapEsc[MAX_QPATH * 2 + 4];
+	char modEsc[MAX_QPATH * 2 + 4];
 
+	modEsc[0]  = '\0';
 	fileEsc[0] = '\0';
 	pathEsc[0] = '\0';
 	mapEsc[0]  = '\0';
 	WTV_JsonEscape(fileEsc, sizeof(fileEsc), wtv_demoFile);
 	WTV_JsonEscape(pathEsc, sizeof(pathEsc), wtv_demoPath);
 	WTV_JsonEscape(mapEsc, sizeof(mapEsc), wtv_demoMap);
+	WTV_JsonEscape(modEsc, sizeof(modEsc), wtv_demoMod);
 
 	if (start)
 	{
 		Com_sprintf(line, sizeof(line),
 		            "{\"ev\":\"demo\",\"state\":\"start\",\"file\":\"%s\",\"path\":\"%s\","
-		            "\"map\":\"%s\",\"seg_start_svtime\":%d}",
-		            fileEsc, pathEsc, mapEsc, wtv_demoSegStartSvTime);
+		            "\"mod\":\"%s\",\"map\":\"%s\",\"seg_start_svtime\":%d}",
+		            fileEsc, pathEsc, modEsc, mapEsc, wtv_demoSegStartSvTime);
 	}
 	else
 	{
 		Com_sprintf(line, sizeof(line),
 		            "{\"ev\":\"demo\",\"state\":\"stop\",\"file\":\"%s\",\"path\":\"%s\","
-		            "\"seg_start_svtime\":%d,\"seg_end_svtime\":%d}",
-		            fileEsc, pathEsc, wtv_demoSegStartSvTime, segEndSvTime);
+		            "\"mod\":\"%s\",\"seg_start_svtime\":%d,\"seg_end_svtime\":%d}",
+		            fileEsc, pathEsc, modEsc, wtv_demoSegStartSvTime, segEndSvTime);
 	}
 	WTV_QueueLine(line);
 }
@@ -1806,7 +1938,7 @@ static void WTV_DemoStartSegment(void)
 {
 	char        map[MAX_QPATH];
 	char        safeMap[MAX_QPATH];
-	const char *dir;
+	char        qpath[MAX_OSPATH];
 	int         svt;
 
 	if (cls.state != CA_ACTIVE || !cl.snap.valid)
@@ -1824,22 +1956,20 @@ static void WTV_DemoStartSegment(void)
 	WTV_CurrentMap(map, sizeof(map));
 	WTV_SanitizeMap(map, safeMap, sizeof(safeMap));
 
-	dir = cl_wtvDemoDir ? cl_wtvDemoDir->string : "wtvdemos";
-	if (!dir[0])
-	{
-		dir = "wtvdemos";
-	}
-
+	/* fs_homepath/<root>/<mod>/wtv_<map>_<svtime>.<ext>: one root for all
+	 * mods so a replay instance of any mod finds it (see `wtvdemo`) */
+	WTV_DemoModName(wtv_demoMod, sizeof(wtv_demoMod));
 	Com_sprintf(wtv_demoFile, sizeof(wtv_demoFile), "wtv_%s_%d.%s", safeMap, svt, WTV_DemoExt());
-	Com_sprintf(wtv_demoPath, sizeof(wtv_demoPath), "%s/%s", dir, wtv_demoFile);
+	Com_sprintf(wtv_demoPath, sizeof(wtv_demoPath), "%s/%s", wtv_demoMod, wtv_demoFile);
+	Com_sprintf(qpath, sizeof(qpath), "%s/%s", WTV_DemoRoot(), wtv_demoPath);
 	Q_strncpyz(wtv_demoMap, map, sizeof(wtv_demoMap));
 	wtv_demoSegStartSvTime = svt;
 	wtv_demoSegStartMs     = Com_Milliseconds();
 
-	CL_Record(wtv_demoPath);
+	CL_RecordEx(qpath, qtrue);
 	if (!clc.demo.recording)
 	{
-		Com_DPrintf("wtv demo: CL_Record failed for %s\n", wtv_demoPath);
+		Com_DPrintf("wtv demo: CL_Record failed for %s\n", qpath);
 		return;
 	}
 	/*
@@ -1856,6 +1986,70 @@ static void WTV_DemoStartSegment(void)
 	Com_DPrintf("wtv demo: start %s (svtime %d)\n", wtv_demoPath, svt);
 	WTV_DemoAnnounce(qtrue, 0);
 	WTV_DemoRing();
+}
+
+static qboolean wtv_cmdsAdded = qfalse;
+
+/**
+ * @brief `wtvdemo <mod>/<file>` (or a bare `<file>` = current fs_game): play a
+ *        segment from the WolfTV demo root fs_homepath/<cl_wtvDemoPath>, which
+ *        the plain `demo` command (fs_game/demos/ only) cannot reach. Used by
+ *        the agent's replay instance, which runs with the recording mod as
+ *        fs_game. The path is validated (WTV_ValidDemoRelPath) and handed to
+ *        the stock `demo` command as an absolute path.
+ */
+static void WTV_PlayDemo_f(void)
+{
+	char       rel[MAX_OSPATH];
+	char       mod[MAX_QPATH];
+	char       ospath[MAX_OSPATH];
+	const char *arg;
+	char       *c;
+
+	if (Cmd_Argc() != 2)
+	{
+		Com_Printf("usage: wtvdemo <mod>/<file>  (from fs_homepath/%s)\n", WTV_DemoRoot());
+		return;
+	}
+	arg = Cmd_Argv(1);
+	if (!WTV_ValidDemoRelPath(arg))
+	{
+		Com_Printf(S_COLOR_YELLOW "wtvdemo: invalid demo path '%s' (expected <mod>/<file>)\n", arg);
+		return;
+	}
+	if (strchr(arg, '/'))
+	{
+		Q_strncpyz(rel, arg, sizeof(rel));
+	}
+	else
+	{
+		WTV_DemoModName(mod, sizeof(mod));
+		Com_sprintf(rel, sizeof(rel), "%s/%s", mod, arg);
+	}
+
+	Q_strncpyz(ospath, FS_BuildOSPath(Cvar_VariableString("fs_homepath"), WTV_DemoRoot(), rel), sizeof(ospath));
+	/* forward slashes on every platform: `demo` takes the name after the last '/' */
+	for (c = ospath; *c; c++)
+	{
+		if (*c == '\\')
+		{
+			*c = '/';
+		}
+	}
+	if (!Sys_PathAbsolute(ospath))
+	{
+		Com_Printf(S_COLOR_YELLOW "wtvdemo: fs_homepath must be an absolute path (%s)\n", ospath);
+		return;
+	}
+	if (!FS_FileInPathExists(ospath))
+	{
+		Com_Printf(S_COLOR_YELLOW "wtvdemo: %s not found\n", ospath);
+		return;
+	}
+
+	Com_DPrintf("wtvdemo: playing %s\n", ospath);
+	Cmd_TokenizeString(va("demo \"%s\"", ospath));
+	CL_PlayDemo_f();
 }
 
 /**
@@ -2221,7 +2415,8 @@ void CL_WtvControl_Init(void)
 	 * CL_WtvControl_Enabled(), so cl_wtvPort 0 remains a strict no-op. */
 	cl_wtvDemo     = Cvar_Get("cl_wtvDemo",     "0",        CVAR_ARCHIVE);
 	cl_wtvDemoSecs = Cvar_Get("cl_wtvDemoSecs", "120",      CVAR_ARCHIVE);
-	cl_wtvDemoDir  = Cvar_Get("cl_wtvDemoDir",  "wtvdemos", CVAR_ARCHIVE);
+	cl_wtvDemoPath = Cvar_Get("cl_wtvDemoPath", "wtvdemos", CVAR_ARCHIVE);
+	cl_wtvDemoDir  = Cvar_Get("cl_wtvDemoDir",  "",         CVAR_ARCHIVE); /* pre-1.3.0 name */
 	cl_wtvDemoKeep = Cvar_Get("cl_wtvDemoKeep", "10",       CVAR_ARCHIVE);
 
 	if (cl_wtvPort->integer <= 0 || cl_wtvPort->integer > 65535)
@@ -2244,6 +2439,12 @@ void CL_WtvControl_Init(void)
 		}
 	}
 #endif
+
+	if (!wtv_cmdsAdded)
+	{
+		Cmd_AddCommand("wtvdemo", WTV_PlayDemo_f, "WolfTV: play a demo from the WolfTV demo root: wtvdemo <mod>/<file>");
+		wtv_cmdsAdded = qtrue;
+	}
 
 	WTV_OpenListener(cl_wtvPort->integer);
 }

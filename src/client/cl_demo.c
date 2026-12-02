@@ -1082,6 +1082,18 @@ void CL_Record_f(void)
  */
 void CL_Record(const char *name)
 {
+	CL_RecordEx(name, qfalse);
+}
+
+/**
+ * @brief CL_RecordEx
+ * @param[in] name
+ * @param[in] homeRoot wtv: qtrue = name is relative to fs_homepath itself
+ *            (FS_SV_FOpenFileWrite), not to fs_homepath/fs_game - used by the
+ *            WolfTV continuous recording (demo root shared by all mods)
+ */
+void CL_RecordEx(const char *name, qboolean homeRoot)
+{
 	int           i;
 	msg_t         buf;
 	byte          bufData[MAX_MSGLEN];
@@ -1092,7 +1104,7 @@ void CL_Record(const char *name)
 
 	// open the demo file
 	Com_FuncPrinf("Recording to %s.\n", name);
-	clc.demo.file = FS_FOpenFileWrite(name);
+	clc.demo.file = homeRoot ? FS_SV_FOpenFileWrite(name) : FS_FOpenFileWrite(name);
 	if (!clc.demo.file)
 	{
 		Com_FuncPrinf("ERROR: couldn't open.\n");
