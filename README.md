@@ -36,6 +36,7 @@ also run it as a normal ET client with its own look.
 | 🎯 **Action events** | Kills, revives, dynamite, objectives, constructions and round start/end are reported live with the server time, so the director can cut to where the fight is and find the moment in the demo. |
 | 🎬 **Gap-free demo recording** | Continuous, segmented `dm_84` recording with no gap between segments, invisible on the stream. The newest segments are kept on disk as a ring. |
 | ⏪ **Instant replays** | The agent can replay any highlight from the recorded demos on a second WolfTV instance (`wtvdemo`), then cut back to live. |
+| 💬 **Chat bridge** | In-game chat is forwarded to the agent, which mirrors it to the WolfTV panel and Twitch — and says web and Twitch messages back into the game. |
 | 🎥 **Fallback director** | If the agent goes quiet, the client keeps spectating on its own and follows other players at random intervals. |
 | 🖥️ **Remote desktop friendly** | The menu mouse switches to absolute mode by itself under RDP, xrdp and VNC. |
 | 🐺 **WolfTV look everywhere** | WolfTV splash, window icon, main and Esc menus, WolfTV credits and changelog, plus a *Powered by Wolffiles.eu* overlay on every connect and loading screen. Server menus cannot replace it. |

@@ -373,7 +373,7 @@ static void WTV_SendHello(void)
 
 	Com_sprintf(line, sizeof(line),
 	            "{\"ev\":\"hello\",\"proto\":%d,\"version\":\"%s\","
-	            "\"caps\":[\"exec\",\"status\",\"query\",\"action\",\"demo\",\"wtvdemo\"]}",
+	            "\"caps\":[\"exec\",\"status\",\"query\",\"action\",\"demo\",\"wtvdemo\",\"chat\"]}",
 	            WTV_PROTO_VERSION, WTV_VERSION_STR);
 	WTV_QueueLine(line);
 	wtv_helloSent = qtrue;
@@ -1273,6 +1273,75 @@ static void WTV_ClassifyNotify(const char *raw)
 	WTV_Action("other", NULL, NULL, NULL, NULL, raw);
 }
 
+static int WTV_PlayerCsBase(void);
+static void WTV_ResolveClientName(int clientNum, int base, char *out, size_t outSize);
+
+/**
+ * @brief Forward one chat line ("chat" / "tchat" reliable command) to the
+ *        agent: {"ev":"chat","team":<bool>,"client":<slot|-1>,"name":"..",
+ *        "self":<bool>,"text":".."}. text is the server's whole line
+ *        ("^7name^7: ^2message", colour codes kept, the 0x19 chat escape
+ *        removed); name is the sender's raw name from the configstrings so
+ *        the agent can split name and message. client -1 = server console.
+ *        self marks lines said by this client (the agent's own "say"), so
+ *        they are not echoed back. Never during demo playback: a replay
+ *        instance must not re-announce old chat.
+ */
+static void WTV_EmitChat(qboolean team)
+{
+	char       raw[MAX_SAY_TEXT + 64];
+	char       text[MAX_SAY_TEXT + 64];
+	char       name[MAX_NAME_LENGTH + 8];
+	char       escText[(MAX_SAY_TEXT + 64) * 2];
+	char       escName[(MAX_NAME_LENGTH + 8) * 6];
+	char       line[1024];
+	const char *a2;
+	int        clientNum = -1;
+	int        i, j;
+
+	if (clc.demo.playing)
+	{
+		return;
+	}
+	Q_strncpyz(raw, Cmd_Argv(1), sizeof(raw));
+	for (i = 0, j = 0; raw[i] && j < (int)sizeof(text) - 1; i++)
+	{
+		if (raw[i] == 0x19 || raw[i] == '\n' || raw[i] == '\r')
+		{
+			continue;
+		}
+		text[j++] = raw[i];
+	}
+	text[j] = '\0';
+	if (!text[0])
+	{
+		return;
+	}
+	a2 = Cmd_Argv(2);
+	if (a2[0] >= '0' && a2[0] <= '9')
+	{
+		clientNum = Q_atoi(a2);
+		if (clientNum < 0 || clientNum >= MAX_CLIENTS)
+		{
+			clientNum = -1;
+		}
+	}
+	name[0] = '\0';
+	if (clientNum >= 0)
+	{
+		WTV_ResolveClientName(clientNum, WTV_PlayerCsBase(), name, sizeof(name));
+	}
+	escText[0] = escName[0] = '\0';
+	WTV_JsonEscape(escText, sizeof(escText), text);
+	WTV_JsonEscape(escName, sizeof(escName), name);
+	Com_sprintf(line, sizeof(line),
+	            "{\"ev\":\"chat\",\"team\":%s,\"client\":%d,\"name\":\"%s\",\"self\":%s,\"text\":\"%s\",\"svtime\":%d}",
+	            team ? "true" : "false", clientNum, escName,
+	            (clientNum >= 0 && clientNum == clc.clientNum) ? "true" : "false",
+	            escText, WTV_ServerTime());
+	WTV_QueueLine(line);
+}
+
 /**
  * @brief Called from CL_GetServerCommand for every reliable server command,
  *        after Cmd_TokenizeString. Reads Cmd_Argv only (never mutates the
@@ -1297,6 +1366,10 @@ void CL_WtvControl_ServerCommand(void)
 	if (!Q_stricmp(verb, "cp") || !Q_stricmp(verb, "cpm"))
 	{
 		WTV_ClassifyNotify(Cmd_Argv(1));
+	}
+	else if (!Q_stricmp(verb, "chat") || !Q_stricmp(verb, "tchat"))
+	{
+		WTV_EmitChat(!Q_stricmp(verb, "tchat"));
 	}
 }
 

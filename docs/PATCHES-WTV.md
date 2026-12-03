@@ -70,7 +70,7 @@ at a time; a new incoming connection replaces the previous one.
 On agent connect, immediately:
 
 ```json
-{"ev":"hello","proto":1,"version":"WolfTV 1.3.0","caps":["exec","status","query","action","demo","wtvdemo"]}
+{"ev":"hello","proto":1,"version":"WolfTV 1.3.0","caps":["exec","status","query","action","demo","wtvdemo","chat"]}
 ```
 
 Every 5 seconds and on any state transition:
@@ -235,6 +235,28 @@ demo root `fs_homepath/<cl_wtvDemoPath>`, and is exactly the argument of
 `fs_game` is empty) - only that mod can play the demo back, so the agent
 starts its replay instance with it. (Before 1.3.0: no `mod`, and `path` was
 `wtvdemos/<file>` relative to `fs_homepath/fs_game`.)
+
+### Chat events (`"ev":"chat"`)
+
+Every `chat` / `tchat` reliable command the client receives is forwarded
+(since 1.4.0, cap `chat`), so the agent can mirror the in-game chat to the
+web panel and Twitch:
+
+```json
+{"ev":"chat","team":false,"client":3,"name":"^1Rambo","self":false,
+ "text":"^7^1Rambo^7: ^2gg all","svtime":1234567}
+```
+
+`text` is the whole line as the server sent it (colour codes kept, the
+`0x19` chat escape and newlines removed). `name` is the sender's raw name
+from the configstrings, so the agent can split name and message; `client`
+is `-1` (and `name` empty) for server console messages. `self` is true for
+lines said by this client itself (the agent's own `say`), so the agent does
+not echo them back. `team` = team chat (a spectator only receives the
+spectator team chat). Nothing is emitted during demo playback, so a replay
+instance never re-announces old chat.
+
+The agent sends chat **into** the game with an ordinary `exec` of `say`.
 
 ### Agent -> Client (commands)
 
