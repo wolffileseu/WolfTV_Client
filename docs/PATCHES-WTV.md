@@ -25,6 +25,7 @@ game servers the client identifies itself as `WolfTV <ver> <cpu> <date>`
 | 1.2.0 | Engine rebased on the ET:Legacy **v2.86.2** release (merge, see "Upstream base and upgrade procedure"); bundles the 2.86.2 mod pk3; ET_VERSION now `ET Legacy 2.86-dirty ...` (fallback), client identity `WolfTV <ver> <cpu> <date>` (`cl_wtvIdentity`); remaining user-facing ET:Legacy dialog/error texts rebranded; `com_motd` defaults to 0, default player name `WolfTV`; pure client without built-in server (`WOLFTV_CLIENT_ONLY`); WolfTV branding: menus, connect/loading overlay (`cl_wtvBranding`), splash, window/exe icon |
 | 1.2.1 | WolfTV credits and changelog pages in the legacy menus (`credits_wolftv`, `wolftv_changelog_*`, generated from `wolftv/changelog/`); continuous demo segments no longer set `cl_demorecording`/`cl_demofilename` (no "RECORDING demo ..." line from the mod on the stream) |
 | 1.3.0 | Replay support for the agent: demo root `fs_homepath/<cl_wtvDemoPath>/<mod>/` (was `fs_homepath/fs_game/<cl_wtvDemoDir>/`), `mod` in `demo` events, `path` = `<mod>/<file>`, new `wtvdemo` command and cap |
+| 1.4.0 | Chat bridge: `chat`/`tchat` forwarded to the agent as `"ev":"chat"` (`team`, `client`, `name`, `self`, `text`), new `chat` cap; none during demo playback |
 
 Release notes per version live in `wolftv/release-notes/<version>.md`; the
 release job publishes that file (a generic text if it is missing).

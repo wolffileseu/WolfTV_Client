@@ -131,7 +131,7 @@ below. The `wtv:` commits are the WolfTV changes. Everything else is upstream ET
 <summary><b>For developers: what differs from upstream ET: Legacy</b></summary>
 
 * The client binary is **`wolftv` / `wolftv.exe`** (upstream: `etl` / `etl.exe`). The window title is
-  "WolfTV", and the banner/console show `WolfTV 1.3.0 (based on ET:Legacy, GPLv3)`.
+  "WolfTV", and the banner/console show `WolfTV 1.4.0 (based on ET:Legacy, GPLv3)`.
 * Engine contracts are unchanged: `etmain`, `legacy` and other `fs_game` dirs, pk3 names, cvar names
   and the homepath still use the ET: Legacy names. Servers see the client as `WolfTV <ver> <platform> <date>`
   (`cl_wtvIdentity 0` restores the upstream `ET Legacy ...` identity).

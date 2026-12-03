@@ -1,0 +1,4 @@
+^dWolfTV 1.4.0
+
+* Chat bridge: the in-game chat is forwarded to the WolfTV agent
+* The agent mirrors it to the WolfTV panel and Twitch, and says web and Twitch messages back into the game
