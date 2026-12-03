@@ -530,6 +530,7 @@ void CL_WtvBranding_DrawOverlay(void);
 
 /* Wolffiles TV - client identity (cl_main.c) */
 extern cvar_t *cl_wtvIdentity;
+extern cvar_t *cl_wtvEtkey;
 void CL_WtvIdentity_Apply(qboolean connecting);
 void CL_WtvIdentity_Frame(void);
 

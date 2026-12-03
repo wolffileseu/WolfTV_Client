@@ -446,14 +446,53 @@ void CL_MapLoading(void)
 }
 
 /**
- * @brief Update cl_guid using #ETKEY_FILE
+ * @brief wtv: the etkey file this instance uses.
+ *
+ * cl_wtvEtkey (command line only) names another file next to the usual
+ * "etkey", e.g. "etkey-a2": several WolfTV clients sharing one homepath (the
+ * agent's camera angles) then get their own GUIDs -- ET:Legacy servers refuse
+ * a second client with the same etkey. The name must start with "etkey" (the
+ * file system keeps such files unreadable after start-up) and may only hold
+ * [A-Za-z0-9._-], at most 32 characters; anything else falls back to "etkey".
+ */
+static const char *CL_EtkeyFile(void)
+{
+	static char name[33];
+	const char  *v = cl_wtvEtkey ? cl_wtvEtkey->string : "";
+	size_t      i, n = strlen(v);
+
+	if (!n)
+	{
+		return ETKEY_FILE;
+	}
+	if (n >= sizeof(name) || Q_strncmp(v, ETKEY_FILE, strlen(ETKEY_FILE)) || strstr(v, ".."))
+	{
+		Com_Printf(S_COLOR_YELLOW "WARNING: cl_wtvEtkey '%s' ignored (must start with etkey, max 32 chars)\n", v);
+		return ETKEY_FILE;
+	}
+	for (i = 0; i < n; i++)
+	{
+		char c = v[i];
+
+		if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-'))
+		{
+			Com_Printf(S_COLOR_YELLOW "WARNING: cl_wtvEtkey '%s' ignored (only A-Z a-z 0-9 . _ -)\n", v);
+			return ETKEY_FILE;
+		}
+	}
+	Q_strncpyz(name, v, sizeof(name));
+	return name;
+}
+
+/**
+ * @brief Update cl_guid using #ETKEY_FILE (or cl_wtvEtkey)
  */
 static void CL_UpdateGUID(void)
 {
 	fileHandle_t f;
 	long         len;
 
-	len = FS_SV_FOpenFileRead(BASEGAME "/" ETKEY_FILE, &f);
+	len = FS_SV_FOpenFileRead(va("%s/%s", BASEGAME, CL_EtkeyFile()), &f);
 	FS_FCloseFile(f);
 
 	if (len < ETKEY_SIZE)
@@ -463,7 +502,7 @@ static void CL_UpdateGUID(void)
 	}
 	else
 	{
-		char *guid = Com_MD5FileETCompat(ETKEY_FILE);
+		char *guid = Com_MD5FileETCompat(CL_EtkeyFile());
 
 		if (guid)
 		{
@@ -481,12 +520,12 @@ static void CL_GenerateETKey(void)
 	long         len = 0;
 	fileHandle_t f;
 
-	len = FS_SV_FOpenFileRead(BASEGAME "/" ETKEY_FILE, &f);
+	len = FS_SV_FOpenFileRead(va("%s/%s", BASEGAME, CL_EtkeyFile()), &f);
 	FS_FCloseFile(f);
 
 	if (len > 0)
 	{
-		Com_Printf("ETKEY found\n");
+		Com_Printf("ETKEY found (%s)\n", CL_EtkeyFile());
 		return;
 	}
 	else
@@ -505,10 +544,10 @@ static void CL_GenerateETKey(void)
 
 		Com_sprintf(buff, sizeof(buff), "0000001002%04i%02i%02i%02i%02i%02i%04i", t->tm_year + 1900, t->tm_mon + 1, t->tm_mday, t->tm_hour, t->tm_min, t->tm_sec, last);
 
-		f = FS_SV_FOpenFileWrite(BASEGAME "/" ETKEY_FILE);
+		f = FS_SV_FOpenFileWrite(va("%s/%s", BASEGAME, CL_EtkeyFile()));
 		if (!f)
 		{
-			Com_Printf(S_COLOR_RED "ERROR: Could not open %s for write\n", ETKEY_FILE);
+			Com_Printf(S_COLOR_RED "ERROR: Could not open %s for write\n", CL_EtkeyFile());
 			return;
 		}
 
@@ -519,7 +558,7 @@ static void CL_GenerateETKey(void)
 		}
 		else
 		{
-			Com_Printf(S_COLOR_RED "ERROR: Could not write file %s\n", ETKEY_FILE);
+			Com_Printf(S_COLOR_RED "ERROR: Could not write file %s\n", CL_EtkeyFile());
 		}
 		FS_FCloseFile(f);
 	}

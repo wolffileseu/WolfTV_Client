@@ -94,6 +94,7 @@ All WolfTV settings start with `cl_wtv`. Normal players never need to change the
 | `cl_wtvDemoPath` | `wtvdemos` | Demo folder under the homepath, one sub-folder per mod. Must match the agent's `replay_demo_dir`. |
 | `cl_wtvIdentity` | `1` | `1`: servers see `WolfTV <version>`. `0`: they see the original ET: Legacy identity. |
 | `cl_wtvBranding` | `1` | WolfTV overlay on the connect and loading screens. |
+| `cl_wtvEtkey` | *(empty)* | Own etkey file (e.g. `etkey-a2`, command line only), so several WolfTV clients can share one folder on the same server — used for the agent's camera angles. |
 | `in_wtvMouseMode` | `2` | Menu mouse: `2` automatic, `1` always absolute, `0` stock. |
 
 The full reference, including the agent wire protocol, is in **[docs/PATCHES-WTV.md](docs/PATCHES-WTV.md)**.
@@ -131,7 +132,7 @@ below. The `wtv:` commits are the WolfTV changes. Everything else is upstream ET
 <summary><b>For developers: what differs from upstream ET: Legacy</b></summary>
 
 * The client binary is **`wolftv` / `wolftv.exe`** (upstream: `etl` / `etl.exe`). The window title is
-  "WolfTV", and the banner/console show `WolfTV 1.4.1 (based on ET:Legacy, GPLv3)`.
+  "WolfTV", and the banner/console show `WolfTV 1.5.0 (based on ET:Legacy, GPLv3)`.
 * Engine contracts are unchanged: `etmain`, `legacy` and other `fs_game` dirs, pk3 names, cvar names
   and the homepath still use the ET: Legacy names. Servers see the client as `WolfTV <ver> <platform> <date>`
   (`cl_wtvIdentity 0` restores the upstream `ET Legacy ...` identity).

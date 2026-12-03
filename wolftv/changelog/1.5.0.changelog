@@ -1,0 +1,4 @@
+^dWolfTV 1.5.0
+
+* New cl_wtvEtkey: several WolfTV clients in one folder each get their own etkey
+* For the agent's camera angles (several cameras on one server)

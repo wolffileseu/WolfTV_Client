@@ -36,6 +36,7 @@
 // CVARS {{{1
 
 cvar_t *cl_wtvIdentity; // wtv: client identity, see CL_WtvIdentity_Apply (cl_main.c)
+cvar_t *cl_wtvEtkey;    // wtv: etkey file name, see CL_EtkeyFile (cl_main.c)
 
 #ifdef USE_RENDERER_DLOPEN
 cvar_t *cl_renderer;
@@ -268,6 +269,8 @@ void CL_InitCvars()
 	// a 2.60b client), 0 = upstream "ET Legacy <ver> <cpu> <date>"; not archived,
 	// settable at runtime, latched per connection (CL_WtvIdentity_Apply)
 	cl_wtvIdentity = Cvar_Get("cl_wtvIdentity", "1", 0);
+	// wtv: own etkey per instance (camera angles): command line only
+	cl_wtvEtkey = Cvar_Get("cl_wtvEtkey", "", CVAR_INIT);
 	Cvar_Get("etVersion", cl_wtvIdentity->integer ? WOLFTV_IDENTITY : ET_VERSION, CVAR_USERINFO | CVAR_ROM);
 
 	Cvar_Get("password", "", CVAR_USERINFO);

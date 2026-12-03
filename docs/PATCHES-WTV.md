@@ -27,6 +27,7 @@ game servers the client identifies itself as `WolfTV <ver> <cpu> <date>`
 | 1.3.0 | Replay support for the agent: demo root `fs_homepath/<cl_wtvDemoPath>/<mod>/` (was `fs_homepath/fs_game/<cl_wtvDemoDir>/`), `mod` in `demo` events, `path` = `<mod>/<file>`, new `wtvdemo` command and cap |
 | 1.4.0 | Chat bridge: `chat`/`tchat` forwarded to the agent as `"ev":"chat"` (`team`, `client`, `name`, `self`, `text`), new `chat` cap; none during demo playback |
 | 1.4.1 | Pure client registers the upstream server info / system info cvars again (`protocol` 84, `sv_hostname`, ...): NoQuarter's ui raised an empty error on `protocol` <= 83 -> recursive-error exit after connecting |
+| 1.5.0 | `cl_wtvEtkey`: own etkey file per instance (command line only), hello cap `etkey` -- for the agent's camera angles sharing one homepath |
 
 Release notes per version live in `wolftv/release-notes/<version>.md`; the
 release job publishes that file (a generic text if it is missing).
@@ -45,6 +46,7 @@ change them via `systeminfo`.
 | `cl_wtvFbMin`    | `120`   | Lower bound (seconds) for the director `follownext` cadence.     |
 | `cl_wtvFbMax`    | `300`   | Upper bound (seconds) for the director `follownext` cadence.     |
 | `cl_wtvIdentity` | `1`     | Client identity sent to servers. `1`: `WolfTV <ver> <cpu> <date>` and 2.60b-client mode; `0`: upstream `ET Legacy <ver> <cpu> <date>`. Not archived, settable at runtime (not `CVAR_INIT`), latched per connection. See "Client identity". |
+| `cl_wtvEtkey`    | `""`    | etkey file name in `etmain/` (default `etkey`), e.g. `etkey-a2`; created if missing. Command line only (`CVAR_INIT`). Must start with `etkey`, `[A-Za-z0-9._-]`, max 32 chars, else ignored. Lets several clients share a homepath without "Duplicate etkey" (agent camera angles). Hello cap `etkey`. |
 | `cl_wtvBranding` | `1`     | Draw the WolfTV badge and "Powered by Wolffiles.eu" over the connect and map loading screens (every mod). Archived. See "Branding". |
 
 ### Continuous demo recording cvars
@@ -72,7 +74,7 @@ at a time; a new incoming connection replaces the previous one.
 On agent connect, immediately:
 
 ```json
-{"ev":"hello","proto":1,"version":"WolfTV 1.3.0","caps":["exec","status","query","action","demo","wtvdemo","chat"]}
+{"ev":"hello","proto":1,"version":"WolfTV 1.3.0","caps":["exec","status","query","action","demo","wtvdemo","chat","etkey"]}
 ```
 
 Every 5 seconds and on any state transition:

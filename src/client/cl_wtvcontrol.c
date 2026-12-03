@@ -373,7 +373,7 @@ static void WTV_SendHello(void)
 
 	Com_sprintf(line, sizeof(line),
 	            "{\"ev\":\"hello\",\"proto\":%d,\"version\":\"%s\","
-	            "\"caps\":[\"exec\",\"status\",\"query\",\"action\",\"demo\",\"wtvdemo\",\"chat\"]}",
+	            "\"caps\":[\"exec\",\"status\",\"query\",\"action\",\"demo\",\"wtvdemo\",\"chat\",\"etkey\"]}",
 	            WTV_PROTO_VERSION, WTV_VERSION_STR);
 	WTV_QueueLine(line);
 	wtv_helloSent = qtrue;
