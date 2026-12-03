@@ -181,8 +181,29 @@ void CL_InitCvars()
 	cl_allowDownload = Cvar_Get("cl_allowDownload", "1", CVAR_ARCHIVE_ND);
 	cl_wwwDownload   = Cvar_Get("cl_wwwDownload", "1", CVAR_USERINFO | CVAR_ARCHIVE_ND);
 
-	cl_profile        = Cvar_Get("cl_profile", "", CVAR_ROM);
-	cl_defaultProfile = Cvar_Get("cl_defaultProfile", "", CVAR_ROM);
+	{
+		// wtv: keep the profile chosen at start-up (+set cl_profile or
+		// defaultprofile.dat). Registering the ROM cvar here reset it to "",
+		// so every instance wrote its settings into the shared mod folder's
+		// etconfig.cfg instead of profiles/<name>/ -- with several WolfTV
+		// clients in one homepath (replay, camera angles) they took over each
+		// other's name and settings.
+		char profile[MAX_CVAR_VALUE_STRING];
+		char defProfile[MAX_CVAR_VALUE_STRING];
+
+		Q_strncpyz(profile, Cvar_VariableString("cl_profile"), sizeof(profile));
+		Q_strncpyz(defProfile, Cvar_VariableString("cl_defaultProfile"), sizeof(defProfile));
+		cl_profile        = Cvar_Get("cl_profile", "", CVAR_ROM);
+		cl_defaultProfile = Cvar_Get("cl_defaultProfile", "", CVAR_ROM);
+		if (profile[0] && Q_stricmp(cl_profile->string, profile))
+		{
+			Cvar_Set("cl_profile", profile);
+		}
+		if (defProfile[0] && Q_stricmp(cl_defaultProfile->string, defProfile))
+		{
+			Cvar_Set("cl_defaultProfile", defProfile);
+		}
+	}
 
 	// init autoswitch so the ui will have it correctly even
 	// if the cgame hasn't been started

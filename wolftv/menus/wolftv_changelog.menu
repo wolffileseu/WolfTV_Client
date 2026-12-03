@@ -83,6 +83,32 @@ menuDef {
 		visible		1
 		decoration
 	}
+	itemDef {
+		name		"wtvcl_line"
+		rect		$evalfloat(WTVCL_X+8) $evalfloat(WTVCL_Y+24+40) 540 10
+		type		ITEM_TYPE_TEXT
+		text		"* Fix: +set cl_profile is kept, settings are saved in that profile again"
+		textfont	UI_FONT_COURBD_21
+		textstyle	ITEM_TEXTSTYLE_SHADOWED
+		textscale	.2
+		textaligny	8
+		forecolor	.6 .6 .6 1
+		visible		1
+		decoration
+	}
+	itemDef {
+		name		"wtvcl_line"
+		rect		$evalfloat(WTVCL_X+8) $evalfloat(WTVCL_Y+24+50) 540 10
+		type		ITEM_TYPE_TEXT
+		text		"* Works on ET:Legacy TV servers (ETLTV) as well"
+		textfont	UI_FONT_COURBD_21
+		textstyle	ITEM_TEXTSTYLE_SHADOWED
+		textscale	.2
+		textaligny	8
+		forecolor	.6 .6 .6 1
+		visible		1
+		decoration
+	}
 
 	BUTTON( WTVCL_X+5, WTVCL_BY, WTVCL_BW, 18, _("MSGID_MENU_BACK"), .3, 14, conditionalscript ui_changelog_ingame 0 ( "close wolftv_changelog_0 ; open ingame_main" ) ( "close wolftv_changelog_0" ) )
 	BUTTON( WTVCL_X+15+2*WTVCL_BW, WTVCL_BY, WTVCL_BW, 18, _("MSGID_MENU_CHANGELOG_OLDER"), .3, 14, close wolftv_changelog_0 ; open wolftv_changelog_1 )

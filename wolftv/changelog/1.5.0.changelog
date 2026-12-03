@@ -2,3 +2,5 @@
 
 * New cl_wtvEtkey: several WolfTV clients in one folder each get their own etkey
 * For the agent's camera angles (several cameras on one server)
+* Fix: +set cl_profile is kept, settings are saved in that profile again
+* Works on ET:Legacy TV servers (ETLTV) as well

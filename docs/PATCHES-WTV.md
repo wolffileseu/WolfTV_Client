@@ -27,7 +27,7 @@ game servers the client identifies itself as `WolfTV <ver> <cpu> <date>`
 | 1.3.0 | Replay support for the agent: demo root `fs_homepath/<cl_wtvDemoPath>/<mod>/` (was `fs_homepath/fs_game/<cl_wtvDemoDir>/`), `mod` in `demo` events, `path` = `<mod>/<file>`, new `wtvdemo` command and cap |
 | 1.4.0 | Chat bridge: `chat`/`tchat` forwarded to the agent as `"ev":"chat"` (`team`, `client`, `name`, `self`, `text`), new `chat` cap; none during demo playback |
 | 1.4.1 | Pure client registers the upstream server info / system info cvars again (`protocol` 84, `sv_hostname`, ...): NoQuarter's ui raised an empty error on `protocol` <= 83 -> recursive-error exit after connecting |
-| 1.5.0 | `cl_wtvEtkey`: own etkey file per instance (command line only), hello cap `etkey` -- for the agent's camera angles sharing one homepath |
+| 1.5.0 | `cl_wtvEtkey`: own etkey file per instance (command line only), hello cap `etkey` -- for the agent's camera angles sharing one homepath; fix: the start-up profile (`+set cl_profile`, `defaultprofile.dat`) is no longer reset when `cl_profile` (ROM) is registered, so settings are written to `profiles/<name>/etconfig.cfg` again instead of the shared mod-folder `etconfig.cfg`; tested on an ETLTV TV server |
 
 Release notes per version live in `wolftv/release-notes/<version>.md`; the
 release job publishes that file (a generic text if it is missing).
