@@ -131,11 +131,12 @@ below. The `wtv:` commits are the WolfTV changes. Everything else is upstream ET
 <summary><b>For developers: what differs from upstream ET: Legacy</b></summary>
 
 * The client binary is **`wolftv` / `wolftv.exe`** (upstream: `etl` / `etl.exe`). The window title is
-  "WolfTV", and the banner/console show `WolfTV 1.4.0 (based on ET:Legacy, GPLv3)`.
+  "WolfTV", and the banner/console show `WolfTV 1.4.1 (based on ET:Legacy, GPLv3)`.
 * Engine contracts are unchanged: `etmain`, `legacy` and other `fs_game` dirs, pk3 names, cvar names
   and the homepath still use the ET: Legacy names. Servers see the client as `WolfTV <ver> <platform> <date>`
   (`cl_wtvIdentity 0` restores the upstream `ET Legacy ...` identity).
-* Pure client: there is no built-in server (`map`/`devmap` do not exist; `WOLFTV_CLIENT_ONLY`).
+* Pure client: there is no built-in server (`map`/`devmap` do not exist; `WOLFTV_CLIENT_ONLY`). The server info
+  cvars old mods read (`protocol`, `sv_hostname`, ...) are still registered, so NoQuarter and co. load.
 * WolfTV branding (`wolftv/branding/`): the images are compiled into the client. It covers the splash,
   the window/exe icon, the legacy menus (`legacy/ui/*.menu`) and the connect/loading overlay
   (`cl_wtvBranding`), plus WolfTV credits and changelog pages (in-game changelog: `wolftv/changelog/`,

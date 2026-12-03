@@ -149,6 +149,40 @@ void SV_Init(void)
 	sv_packetloss  = Cvar_Get("sv_packetloss", "0", CVAR_CHEAT);
 	sv_packetdelay = Cvar_Get("sv_packetdelay", "0", CVAR_CHEAT);
 
+	// The server info / system info cvars upstream SV_Init registers. Old mods
+	// read them from their ui/cgame: NoQuarter's ui checks "protocol" > 83 in
+	// UI_Init and the load panel and raises an empty error otherwise (an
+	// unregistered cvar reads 0) -> "recursive error" exit right after
+	// connecting. Same names, defaults and flags as upstream, so the
+	// systeminfo a server sends is applied exactly as in ET:Legacy.
+	Cvar_Get("timelimit", "0", CVAR_SERVERINFO);
+	Cvar_Get("g_gametype", "4", CVAR_SERVERINFO | CVAR_LATCH);
+	Cvar_Get("sv_keywords", "", CVAR_SERVERINFO);
+	Cvar_Get("protocol", va("%i", PROTOCOL_VERSION), CVAR_SERVERINFO | CVAR_ROM);
+	Cvar_Get("mapname", "nomap", CVAR_SERVERINFO | CVAR_ROM);
+	Cvar_Get("sv_privateClients", "0", CVAR_SERVERINFO);
+	Cvar_Get("sv_hostname", "ETLHost", CVAR_SERVERINFO | CVAR_ARCHIVE);
+	Cvar_Get("sv_minRate", "0", CVAR_ARCHIVE_ND | CVAR_SERVERINFO);
+	Cvar_Get("sv_maxclients", "20", CVAR_SERVERINFO | CVAR_LATCH);
+	Cvar_Get("sv_maxRate", "0", CVAR_ARCHIVE_ND | CVAR_SERVERINFO);
+	Cvar_Get("sv_dlRate", "100", CVAR_ARCHIVE_ND | CVAR_SERVERINFO);
+	Cvar_Get("sv_minPing", "0", CVAR_ARCHIVE_ND | CVAR_SERVERINFO);
+	Cvar_Get("sv_maxPing", "0", CVAR_ARCHIVE_ND | CVAR_SERVERINFO);
+	Cvar_Get("g_friendlyFire", "1", CVAR_SERVERINFO | CVAR_ARCHIVE);
+	Cvar_Get("g_maxlives", "0", CVAR_ARCHIVE | CVAR_LATCH | CVAR_SERVERINFO);
+	Cvar_Get("g_needpass", "0", CVAR_SERVERINFO | CVAR_ROM);
+	Cvar_Get("sv_cheats", "1", CVAR_SYSTEMINFO | CVAR_ROM);
+	Cvar_Get("sv_serverid", "0", CVAR_SYSTEMINFO | CVAR_ROM);
+	Cvar_Get("sv_pure", "1", CVAR_SYSTEMINFO);
+	Cvar_Get("sv_fps", DEFAULT_SV_FPS_STR, CVAR_SYSTEMINFO);
+	Cvar_Get("sv_paks", "", CVAR_SYSTEMINFO | CVAR_ROM);
+	Cvar_Get("sv_pakNames", "", CVAR_SYSTEMINFO | CVAR_ROM);
+	Cvar_Get("sv_referencedPaks", "", CVAR_SYSTEMINFO | CVAR_ROM);
+	Cvar_Get("sv_referencedPakNames", "", CVAR_SYSTEMINFO | CVAR_ROM);
+	Cvar_Get("g_userTimeLimit", "0", 0);
+	Cvar_Get("g_userAlliedRespawnTime", "0", 0);
+	Cvar_Get("g_userAxisRespawnTime", "0", 0);
+
 	WtvBot_InitBotLib();
 }
 

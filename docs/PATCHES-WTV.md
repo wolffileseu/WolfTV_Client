@@ -26,6 +26,7 @@ game servers the client identifies itself as `WolfTV <ver> <cpu> <date>`
 | 1.2.1 | WolfTV credits and changelog pages in the legacy menus (`credits_wolftv`, `wolftv_changelog_*`, generated from `wolftv/changelog/`); continuous demo segments no longer set `cl_demorecording`/`cl_demofilename` (no "RECORDING demo ..." line from the mod on the stream) |
 | 1.3.0 | Replay support for the agent: demo root `fs_homepath/<cl_wtvDemoPath>/<mod>/` (was `fs_homepath/fs_game/<cl_wtvDemoDir>/`), `mod` in `demo` events, `path` = `<mod>/<file>`, new `wtvdemo` command and cap |
 | 1.4.0 | Chat bridge: `chat`/`tchat` forwarded to the agent as `"ev":"chat"` (`team`, `client`, `name`, `self`, `text`), new `chat` cap; none during demo playback |
+| 1.4.1 | Pure client registers the upstream server info / system info cvars again (`protocol` 84, `sv_hostname`, ...): NoQuarter's ui raised an empty error on `protocol` <= 83 -> recursive-error exit after connecting |
 
 Release notes per version live in `wolftv/release-notes/<version>.md`; the
 release job publishes that file (a generic text if it is missing).
@@ -534,7 +535,12 @@ server entry points the engine still calls (`SV_Init`, `SV_Shutdown`,
 `SV_SendQueuedPackets`, `SV_ShutdownGameProgs`, `SV_SendServerCommand`) with
 no-ops, and defines the server globals referenced by the unreachable server
 half of `auth.c` (`svs`, `gvm`) and the `sv_packetloss`/`sv_packetdelay`
-cvars that `net_chan.c` reads for every packet. The botlib stays in the build:
+cvars that `net_chan.c` reads for every packet. Since 1.4.1 `SV_Init` also
+registers the server info / system info cvars upstream `SV_Init` creates
+(`protocol`, `timelimit`, `g_gametype`, `sv_hostname`, `sv_maxclients`,
+`mapname`, `sv_cheats`, `sv_pure`, `sv_paks`, ...; same defaults and flags):
+mods read them from their ui/cgame -- NoQuarter's ui requires `protocol` > 83
+and otherwise raises an empty error (recursive-error exit). The botlib stays in the build:
 its precompiler (`PC_*`) parses the menu and HUD scripts of the ui and cgame
 modules, so `SV_Init` initialises it like upstream `SV_BotInitBotLib`, with
 only print, memory and file-system imports.

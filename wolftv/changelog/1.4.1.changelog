@@ -1,0 +1,4 @@
+^dWolfTV 1.4.1
+
+* Fix: NoQuarter servers no longer crash the client right after connecting
+* Old mods find the server info cvars (protocol, sv_hostname, ...) again
