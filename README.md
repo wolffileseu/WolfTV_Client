@@ -27,12 +27,16 @@ also run it as a normal ET client with its own look.
 <p align="center">
   <img src="docs/images/wolftv-main-menu.png" alt="WolfTV main menu" width="820">
 </p>
+<p align="center">
+  <a href="https://wolffileseu.github.io/WolfTV/assets/shots/stream.webp"><img src="https://wolffileseu.github.io/WolfTV/assets/shots/stream.webp" alt="WolfTV on air: the client as the camera, with a second instance as picture in picture" width="820"></a><br>
+  <sub>On air: the client is the camera (spectator), the agent adds the overlay and a second angle as picture in picture.</sub>
+</p>
 
 ## ✨ Highlights
 
 | | |
 |---|---|
-| 📡 **Agent control** | A local JSON-over-TCP channel (`127.0.0.1` only, optional token) lets the WolfTV agent query the game, run commands and receive live events. It is completely off for normal players (`cl_wtvPort 0`). |
+| 📡 **Agent control** | A local JSON-over-TCP channel (`127.0.0.1` only, optional token) lets the WolfTV agent query the game, run commands and receive live events. Since 1.6.0 the agent hands every instance a secret pipe token, so no other local program can drive the client. It is completely off for normal players (`cl_wtvPort 0`). |
 | 🎯 **Action events** | Kills, revives, dynamite, objectives, constructions and round start/end are reported live with the server time, so the director can cut to where the fight is and find the moment in the demo. |
 | 🎬 **Gap-free demo recording** | Continuous, segmented `dm_84` recording with no gap between segments, invisible on the stream. The newest segments are kept on disk as a ring. |
 | ⏪ **Instant replays** | The agent can replay any highlight from the recorded demos on a second WolfTV instance (`wtvdemo`), then cut back to live. |
