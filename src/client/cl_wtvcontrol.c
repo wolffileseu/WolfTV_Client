@@ -234,7 +234,8 @@ static void WTV_SetNonBlocking(SOCKET s)
 }
 
 /** Close without TIME_WAIT on our port, so a restarted ET can bind it again
- *  at once (Windows binds it exclusively). */
+ *  at once (Windows binds it exclusively). Drops unread data: only for
+ *  connections we refuse and for the agent connection when ET exits. */
 static void WTV_CloseAbort(SOCKET s)
 {
 	struct linger lg;
@@ -245,11 +246,18 @@ static void WTV_CloseAbort(SOCKET s)
 	closesocket(s);
 }
 
-static void WTV_CloseClient(void)
+static void WTV_CloseClientEx(qboolean abortive)
 {
 	if (wtv_clientSock != INVALID_SOCKET)
 	{
-		WTV_CloseAbort(wtv_clientSock);
+		if (abortive)
+		{
+			WTV_CloseAbort(wtv_clientSock);
+		}
+		else
+		{
+			closesocket(wtv_clientSock); /* the agent still reads what we sent */
+		}
 		wtv_clientSock = INVALID_SOCKET;
 	}
 	wtv_recvLen        = 0;
@@ -257,6 +265,11 @@ static void WTV_CloseClient(void)
 	wtv_helloSent      = qfalse;
 	wtv_authorized     = qfalse;
 	wtv_lastReportedState = WTV_ST_DISCONNECTED;
+}
+
+static void WTV_CloseClient(void)
+{
+	WTV_CloseClientEx(qfalse);
 }
 
 static void WTV_AdoptClient(SOCKET s);
@@ -2741,7 +2754,7 @@ void CL_WtvControl_Shutdown(void)
 	{
 		return;
 	}
-	WTV_CloseClient();
+	WTV_CloseClientEx(qtrue); /* ET exits: free the port at once */
 	WTV_ClosePending();
 	WTV_CloseListener();
 #ifdef _WIN32
