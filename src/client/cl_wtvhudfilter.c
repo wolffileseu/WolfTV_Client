@@ -249,10 +249,6 @@ static int WtvHud_Run(int start)
 		{
 			continue;
 		}
-		if (d->ch < 0 || fabsf(WtvHud_Mid(d) - y0) > h0 * 0.5f + 1.0f)
-		{
-			break;
-		}
 		if (d->ch == ' ')
 		{
 			if (len && text[len - 1] != ' ' && len < (int)sizeof(text) - 1)
@@ -261,6 +257,10 @@ static int WtvHud_Run(int start)
 			}
 			last = i;
 			continue;
+		}
+		if (d->ch < 0 || fabsf(WtvHud_Mid(d) - y0) > h0 * 0.5f + 1.0f)
+		{
+			break;
 		}
 		if (len && pch >= 0)
 		{
@@ -427,7 +427,8 @@ void CL_WtvHud_Flush(void)
 	}
 	for (i = 0; i < wtvhCount; )
 	{
-		if (!wtvhDraws[i].isColor && wtvhDraws[i].ch >= 0 && !wtvhDraws[i].drop)
+		// a run starts at a letter (a blank's spot says nothing about the line)
+		if (!wtvhDraws[i].isColor && wtvhDraws[i].ch > ' ' && !wtvhDraws[i].drop)
 		{
 			i = WtvHud_Run(i);
 		}

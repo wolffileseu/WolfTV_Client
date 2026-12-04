@@ -37,6 +37,7 @@ also run it as a normal ET client with its own look.
 | | |
 |---|---|
 | 📡 **Agent control** | A local JSON-over-TCP channel (`127.0.0.1` only, optional token) lets the WolfTV agent query the game, run commands and receive live events. Since 1.6.0 the agent hands every instance a secret pipe token, so no other local program can drive the client. It is completely off for normal players (`cl_wtvPort 0`). |
+| 🧹 **Clean picture** | Since 1.7.0 the mod's spectator lines ("Following ...", "Press L to open Limbo Menu ...", "SPECTATOR") are hidden for every mod — the overlay names the player on air. `cl_wtvHideSpecText 0` shows them again. |
 | 🎯 **Action events** | Kills, revives, dynamite, objectives, constructions and round start/end are reported live with the server time, so the director can cut to where the fight is and find the moment in the demo. |
 | 🎬 **Gap-free demo recording** | Continuous, segmented `dm_84` recording with no gap between segments, invisible on the stream. The newest segments are kept on disk as a ring. |
 | ⏪ **Instant replays** | The agent can replay any highlight from the recorded demos on a second WolfTV instance (`wtvdemo`), then cut back to live. |
@@ -137,7 +138,7 @@ below. The `wtv:` commits are the WolfTV changes. Everything else is upstream ET
 <summary><b>For developers: what differs from upstream ET: Legacy</b></summary>
 
 * The client binary is **`wolftv` / `wolftv.exe`** (upstream: `etl` / `etl.exe`). The window title is
-  "WolfTV", and the banner/console show `WolfTV 1.6.0 (based on ET:Legacy, GPLv3)`.
+  "WolfTV", and the banner/console show `WolfTV 1.7.0 (based on ET:Legacy, GPLv3)`.
 * Engine contracts are unchanged: `etmain`, `legacy` and other `fs_game` dirs, pk3 names, cvar names
   and the homepath still use the ET: Legacy names. Servers see the client as `WolfTV <ver> <platform> <date>`
   (`cl_wtvIdentity 0` restores the upstream `ET Legacy ...` identity).

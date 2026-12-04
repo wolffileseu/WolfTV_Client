@@ -1,0 +1,5 @@
+^dWolfTV 1.7.0
+
+* Stream picture: the mod's spectator lines are hidden
+  ("Following ...", "Press L to open Limbo Menu ...", "SPECTATOR")
+* Works for every mod; cl_wtvHideSpecText 0 shows them again
