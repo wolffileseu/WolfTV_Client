@@ -1,0 +1,6 @@
+^dWolfTV 1.6.0
+
+* Control channel: only the WolfTV agent can drive the client (token)
+* Windows: no other program can open the same control port
+* Replays: after a server switch the newest demos are kept
+* Small robustness fixes in the control channel

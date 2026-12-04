@@ -87,7 +87,7 @@ All WolfTV settings start with `cl_wtv`. Normal players never need to change the
 | Cvar | Default | What it does |
 |---|---|---|
 | `cl_wtvPort` | `0` | Agent control port on `127.0.0.1`. `0` turns the agent channel off. |
-| `cl_wtvToken` | *(empty)* | Optional shared secret for the agent. |
+| `cl_wtvToken` | *(empty)* | Optional shared secret for the agent. Agent v1.12.6+ sets one by itself through the environment (`WOLFTV_PIPE_TOKEN`): then only the agent can drive the client. |
 | `cl_wtvTitle` | *(empty)* | Custom window title, handy for OBS window capture. |
 | `cl_wtvFallback` | `1` | Fallback director when the agent is silent for 60 seconds. |
 | `cl_wtvDemo` | `0` | Continuous demo recording (`cl_wtvDemoSecs`, `cl_wtvDemoKeep`). |
@@ -132,7 +132,7 @@ below. The `wtv:` commits are the WolfTV changes. Everything else is upstream ET
 <summary><b>For developers: what differs from upstream ET: Legacy</b></summary>
 
 * The client binary is **`wolftv` / `wolftv.exe`** (upstream: `etl` / `etl.exe`). The window title is
-  "WolfTV", and the banner/console show `WolfTV 1.5.0 (based on ET:Legacy, GPLv3)`.
+  "WolfTV", and the banner/console show `WolfTV 1.6.0 (based on ET:Legacy, GPLv3)`.
 * Engine contracts are unchanged: `etmain`, `legacy` and other `fs_game` dirs, pk3 names, cvar names
   and the homepath still use the ET: Legacy names. Servers see the client as `WolfTV <ver> <platform> <date>`
   (`cl_wtvIdentity 0` restores the upstream `ET Legacy ...` identity).

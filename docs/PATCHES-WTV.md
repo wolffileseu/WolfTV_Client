@@ -27,6 +27,7 @@ game servers the client identifies itself as `WolfTV <ver> <cpu> <date>`
 | 1.3.0 | Replay support for the agent: demo root `fs_homepath/<cl_wtvDemoPath>/<mod>/` (was `fs_homepath/fs_game/<cl_wtvDemoDir>/`), `mod` in `demo` events, `path` = `<mod>/<file>`, new `wtvdemo` command and cap |
 | 1.4.0 | Chat bridge: `chat`/`tchat` forwarded to the agent as `"ev":"chat"` (`team`, `client`, `name`, `self`, `text`), new `chat` cap; none during demo playback |
 | 1.4.1 | Pure client registers the upstream server info / system info cvars again (`protocol` 84, `sv_hostname`, ...): NoQuarter's ui raised an empty error on `protocol` <= 83 -> recursive-error exit after connecting |
+| 1.6.0 | control pipe hardening: token also from the environment (`WOLFTV_PIPE_TOKEN`, set by agent v1.12.6+, not visible in the process list); with a token a new connection waits in a pending slot and replaces the agent only after a valid hello within 3 s, an unauthorised connection gets no events and a wrong token closes it; constant-time token compare; Windows listener `SO_EXCLUSIVEADDRUSE`; the tail of an oversize line is discarded; demo ring ordered by file time (not by server time, which restarts with every server) and never deletes the segment being recorded; action event buffer sized for three full fields; JSON integers clamped |
 | 1.5.0 | `cl_wtvEtkey`: own etkey file per instance (command line only), hello cap `etkey` -- for the agent's camera angles sharing one homepath; fix: the start-up profile (`+set cl_profile`, `defaultprofile.dat`) is no longer reset when `cl_profile` (ROM) is registered, so settings are written to `profiles/<name>/etconfig.cfg` again instead of the shared mod-folder `etconfig.cfg`; tested on an ETLTV TV server |
 
 Release notes per version live in `wolftv/release-notes/<version>.md`; the
@@ -40,7 +41,7 @@ change them via `systeminfo`.
 | Cvar             | Default | Purpose                                                          |
 |------------------|---------|------------------------------------------------------------------|
 | `cl_wtvPort`     | `0`     | TCP port on `127.0.0.1`. `0` disables the feature entirely.      |
-| `cl_wtvToken`    | `""`    | Optional shared secret. When set, the agent must include a matching `token` in its hello before `exec` commands are honoured. |
+| `cl_wtvToken`    | `""`    | Optional shared secret. When set (or, since 1.6.0, when the environment variable `WOLFTV_PIPE_TOKEN` is set -- the agent's way, invisible in the process list), the agent must include a matching `token` in its hello; until then the connection gets nothing and cannot replace an authorised agent. |
 | `cl_wtvTitle`    | `""`    | If non-empty, used as the SDL window title instead of the default. Useful for OBS window capture with multiple concurrent instances. |
 | `cl_wtvFallback` | `1`     | If enabled, the fallback director takes over after 60 seconds of no agent contact. |
 | `cl_wtvFbMin`    | `120`   | Lower bound (seconds) for the director `follownext` cadence.     |
@@ -271,8 +272,13 @@ The agent sends chat **into** the game with an ordinary `exec` of `say`.
 {"cmd":"query","id":7,"what":"players"}
 ```
 
-`hello` is authorisation only: when `cl_wtvToken` is set, the agent must
-include a matching `token` before `exec` will be executed. `query`
+`hello` is authorisation only: when a token is set (`cl_wtvToken` or the
+environment variable `WOLFTV_PIPE_TOKEN`), the agent must include a matching
+`token` before `exec` will be executed. Since 1.6.0, with a token: the client
+sends its own `hello` (and any event) only after the agent's valid hello; a
+wrong token closes the connection; while an authorised agent is attached, a
+new connection waits in a pending slot and replaces it only if its first line
+is a valid hello within 3 s. Without a token nothing changed. `query`
 requests read-only state and is answered with a single `reply` line; it
 is gated by the same authorisation as `exec`. The only `what` currently
 supported is `players`, sourced by scanning the gamestate configstrings
@@ -352,7 +358,9 @@ exceeding `X`, at offset `X − seg_start_svtime` ms.
 ### Ring
 
 After each start/stop the current mod's directory
-(`<root>/<mod>/`) is pruned to the newest `cl_wtvDemoKeep` segments.
+(`<root>/<mod>/`) is pruned to the newest `cl_wtvDemoKeep` segments
+(newest by file modification time since 1.6.0 -- the server time in the name
+restarts with every server -- and never the segment being recorded).
 Segments are ordered by the `svtime` encoded in their filename (largest =
 newest) and the rest are deleted; only `wtv_*` segment files are touched.
 Directories of other mods keep their segments until that mod records again.

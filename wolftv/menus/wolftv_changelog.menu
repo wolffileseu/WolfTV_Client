@@ -43,6 +43,112 @@ menuDef {
 	}
 
 	SUBWINDOWBLACK( WTVCL_X, WTVCL_Y, WTVCL_WIDTH, WTVCL_HEIGHT, "" )
+	LABEL( WTVCL_X+5, WTVCL_Y+2, WTVCL_WIDTH-10, 12, "WOLFTV CHANGELOG - 1.6.0", .19, ITEM_ALIGN_LEFT, 0, 10 )
+	itemDef {
+		name		"wtvcl_line"
+		rect		$evalfloat(WTVCL_X+8) $evalfloat(WTVCL_Y+24+0) 540 10
+		type		ITEM_TYPE_TEXT
+		text		"^dWolfTV 1.6.0"
+		textfont	UI_FONT_COURBD_21
+		textstyle	ITEM_TEXTSTYLE_SHADOWED
+		textscale	.2
+		textaligny	8
+		forecolor	.6 .6 .6 1
+		visible		1
+		decoration
+	}
+	itemDef {
+		name		"wtvcl_line"
+		rect		$evalfloat(WTVCL_X+8) $evalfloat(WTVCL_Y+24+20) 540 10
+		type		ITEM_TYPE_TEXT
+		text		"* Control channel: only the WolfTV agent can drive the client (token)"
+		textfont	UI_FONT_COURBD_21
+		textstyle	ITEM_TEXTSTYLE_SHADOWED
+		textscale	.2
+		textaligny	8
+		forecolor	.6 .6 .6 1
+		visible		1
+		decoration
+	}
+	itemDef {
+		name		"wtvcl_line"
+		rect		$evalfloat(WTVCL_X+8) $evalfloat(WTVCL_Y+24+30) 540 10
+		type		ITEM_TYPE_TEXT
+		text		"* Windows: no other program can open the same control port"
+		textfont	UI_FONT_COURBD_21
+		textstyle	ITEM_TEXTSTYLE_SHADOWED
+		textscale	.2
+		textaligny	8
+		forecolor	.6 .6 .6 1
+		visible		1
+		decoration
+	}
+	itemDef {
+		name		"wtvcl_line"
+		rect		$evalfloat(WTVCL_X+8) $evalfloat(WTVCL_Y+24+40) 540 10
+		type		ITEM_TYPE_TEXT
+		text		"* Replays: after a server switch the newest demos are kept"
+		textfont	UI_FONT_COURBD_21
+		textstyle	ITEM_TEXTSTYLE_SHADOWED
+		textscale	.2
+		textaligny	8
+		forecolor	.6 .6 .6 1
+		visible		1
+		decoration
+	}
+	itemDef {
+		name		"wtvcl_line"
+		rect		$evalfloat(WTVCL_X+8) $evalfloat(WTVCL_Y+24+50) 540 10
+		type		ITEM_TYPE_TEXT
+		text		"* Small robustness fixes in the control channel"
+		textfont	UI_FONT_COURBD_21
+		textstyle	ITEM_TEXTSTYLE_SHADOWED
+		textscale	.2
+		textaligny	8
+		forecolor	.6 .6 .6 1
+		visible		1
+		decoration
+	}
+
+	BUTTON( WTVCL_X+5, WTVCL_BY, WTVCL_BW, 18, _("MSGID_MENU_BACK"), .3, 14, conditionalscript ui_changelog_ingame 0 ( "close wolftv_changelog_0 ; open ingame_main" ) ( "close wolftv_changelog_0" ) )
+	BUTTON( WTVCL_X+15+2*WTVCL_BW, WTVCL_BY, WTVCL_BW, 18, _("MSGID_MENU_CHANGELOG_OLDER"), .3, 14, close wolftv_changelog_0 ; open wolftv_changelog_1 )
+	BUTTON( WTVCL_X+20+3*WTVCL_BW, WTVCL_BY, WTVCL_BW, 18, "ET: LEGACY", .3, 14, close wolftv_changelog_0 ; open changelog_popup )
+}
+
+menuDef {
+	name		"wolftv_changelog_1"
+	visible		0
+	fullscreen	0
+	rect		0 0 __WINDOW_WIDTH 480
+	style		WINDOW_STYLE_FILLED
+	popup
+	modal
+
+	fadeClamp	0.5
+	fadeAmount	0.075
+
+	onOpen {
+		setitemcolor background backcolor 0 0 0 0 ;
+		fadein background
+	}
+
+	onEsc {
+		conditionalscript ui_changelog_ingame 0
+			( "close wolftv_changelog_1 ; open ingame_main" )
+			( "close wolftv_changelog_1" )
+	}
+
+	itemDef {
+		name		"background"
+		rect		0 0 __WINDOW_WIDTH 480
+		style		WINDOW_STYLE_FILLED
+		background	"ui/assets/fadebox.tga"
+		backcolor	0 0 0 0
+		visible		1
+		decoration
+	}
+
+	SUBWINDOWBLACK( WTVCL_X, WTVCL_Y, WTVCL_WIDTH, WTVCL_HEIGHT, "" )
 	LABEL( WTVCL_X+5, WTVCL_Y+2, WTVCL_WIDTH-10, 12, "WOLFTV CHANGELOG - 1.5.0", .19, ITEM_ALIGN_LEFT, 0, 10 )
 	itemDef {
 		name		"wtvcl_line"
@@ -110,13 +216,14 @@ menuDef {
 		decoration
 	}
 
-	BUTTON( WTVCL_X+5, WTVCL_BY, WTVCL_BW, 18, _("MSGID_MENU_BACK"), .3, 14, conditionalscript ui_changelog_ingame 0 ( "close wolftv_changelog_0 ; open ingame_main" ) ( "close wolftv_changelog_0" ) )
-	BUTTON( WTVCL_X+15+2*WTVCL_BW, WTVCL_BY, WTVCL_BW, 18, _("MSGID_MENU_CHANGELOG_OLDER"), .3, 14, close wolftv_changelog_0 ; open wolftv_changelog_1 )
-	BUTTON( WTVCL_X+20+3*WTVCL_BW, WTVCL_BY, WTVCL_BW, 18, "ET: LEGACY", .3, 14, close wolftv_changelog_0 ; open changelog_popup )
+	BUTTON( WTVCL_X+5, WTVCL_BY, WTVCL_BW, 18, _("MSGID_MENU_BACK"), .3, 14, conditionalscript ui_changelog_ingame 0 ( "close wolftv_changelog_1 ; open ingame_main" ) ( "close wolftv_changelog_1" ) )
+	BUTTON( WTVCL_X+10+WTVCL_BW, WTVCL_BY, WTVCL_BW, 18, _("MSGID_MENU_CHANGELOG_NEWER"), .3, 14, close wolftv_changelog_1 ; open wolftv_changelog_0 )
+	BUTTON( WTVCL_X+15+2*WTVCL_BW, WTVCL_BY, WTVCL_BW, 18, _("MSGID_MENU_CHANGELOG_OLDER"), .3, 14, close wolftv_changelog_1 ; open wolftv_changelog_2 )
+	BUTTON( WTVCL_X+20+3*WTVCL_BW, WTVCL_BY, WTVCL_BW, 18, "ET: LEGACY", .3, 14, close wolftv_changelog_1 ; open changelog_popup )
 }
 
 menuDef {
-	name		"wolftv_changelog_1"
+	name		"wolftv_changelog_2"
 	visible		0
 	fullscreen	0
 	rect		0 0 __WINDOW_WIDTH 480
@@ -134,8 +241,8 @@ menuDef {
 
 	onEsc {
 		conditionalscript ui_changelog_ingame 0
-			( "close wolftv_changelog_1 ; open ingame_main" )
-			( "close wolftv_changelog_1" )
+			( "close wolftv_changelog_2 ; open ingame_main" )
+			( "close wolftv_changelog_2" )
 	}
 
 	itemDef {
@@ -190,14 +297,14 @@ menuDef {
 		decoration
 	}
 
-	BUTTON( WTVCL_X+5, WTVCL_BY, WTVCL_BW, 18, _("MSGID_MENU_BACK"), .3, 14, conditionalscript ui_changelog_ingame 0 ( "close wolftv_changelog_1 ; open ingame_main" ) ( "close wolftv_changelog_1" ) )
-	BUTTON( WTVCL_X+10+WTVCL_BW, WTVCL_BY, WTVCL_BW, 18, _("MSGID_MENU_CHANGELOG_NEWER"), .3, 14, close wolftv_changelog_1 ; open wolftv_changelog_0 )
-	BUTTON( WTVCL_X+15+2*WTVCL_BW, WTVCL_BY, WTVCL_BW, 18, _("MSGID_MENU_CHANGELOG_OLDER"), .3, 14, close wolftv_changelog_1 ; open wolftv_changelog_2 )
-	BUTTON( WTVCL_X+20+3*WTVCL_BW, WTVCL_BY, WTVCL_BW, 18, "ET: LEGACY", .3, 14, close wolftv_changelog_1 ; open changelog_popup )
+	BUTTON( WTVCL_X+5, WTVCL_BY, WTVCL_BW, 18, _("MSGID_MENU_BACK"), .3, 14, conditionalscript ui_changelog_ingame 0 ( "close wolftv_changelog_2 ; open ingame_main" ) ( "close wolftv_changelog_2" ) )
+	BUTTON( WTVCL_X+10+WTVCL_BW, WTVCL_BY, WTVCL_BW, 18, _("MSGID_MENU_CHANGELOG_NEWER"), .3, 14, close wolftv_changelog_2 ; open wolftv_changelog_1 )
+	BUTTON( WTVCL_X+15+2*WTVCL_BW, WTVCL_BY, WTVCL_BW, 18, _("MSGID_MENU_CHANGELOG_OLDER"), .3, 14, close wolftv_changelog_2 ; open wolftv_changelog_3 )
+	BUTTON( WTVCL_X+20+3*WTVCL_BW, WTVCL_BY, WTVCL_BW, 18, "ET: LEGACY", .3, 14, close wolftv_changelog_2 ; open changelog_popup )
 }
 
 menuDef {
-	name		"wolftv_changelog_2"
+	name		"wolftv_changelog_3"
 	visible		0
 	fullscreen	0
 	rect		0 0 __WINDOW_WIDTH 480
@@ -215,8 +322,8 @@ menuDef {
 
 	onEsc {
 		conditionalscript ui_changelog_ingame 0
-			( "close wolftv_changelog_2 ; open ingame_main" )
-			( "close wolftv_changelog_2" )
+			( "close wolftv_changelog_3 ; open ingame_main" )
+			( "close wolftv_changelog_3" )
 	}
 
 	itemDef {
@@ -284,14 +391,14 @@ menuDef {
 		decoration
 	}
 
-	BUTTON( WTVCL_X+5, WTVCL_BY, WTVCL_BW, 18, _("MSGID_MENU_BACK"), .3, 14, conditionalscript ui_changelog_ingame 0 ( "close wolftv_changelog_2 ; open ingame_main" ) ( "close wolftv_changelog_2" ) )
-	BUTTON( WTVCL_X+10+WTVCL_BW, WTVCL_BY, WTVCL_BW, 18, _("MSGID_MENU_CHANGELOG_NEWER"), .3, 14, close wolftv_changelog_2 ; open wolftv_changelog_1 )
-	BUTTON( WTVCL_X+15+2*WTVCL_BW, WTVCL_BY, WTVCL_BW, 18, _("MSGID_MENU_CHANGELOG_OLDER"), .3, 14, close wolftv_changelog_2 ; open wolftv_changelog_3 )
-	BUTTON( WTVCL_X+20+3*WTVCL_BW, WTVCL_BY, WTVCL_BW, 18, "ET: LEGACY", .3, 14, close wolftv_changelog_2 ; open changelog_popup )
+	BUTTON( WTVCL_X+5, WTVCL_BY, WTVCL_BW, 18, _("MSGID_MENU_BACK"), .3, 14, conditionalscript ui_changelog_ingame 0 ( "close wolftv_changelog_3 ; open ingame_main" ) ( "close wolftv_changelog_3" ) )
+	BUTTON( WTVCL_X+10+WTVCL_BW, WTVCL_BY, WTVCL_BW, 18, _("MSGID_MENU_CHANGELOG_NEWER"), .3, 14, close wolftv_changelog_3 ; open wolftv_changelog_2 )
+	BUTTON( WTVCL_X+15+2*WTVCL_BW, WTVCL_BY, WTVCL_BW, 18, _("MSGID_MENU_CHANGELOG_OLDER"), .3, 14, close wolftv_changelog_3 ; open wolftv_changelog_4 )
+	BUTTON( WTVCL_X+20+3*WTVCL_BW, WTVCL_BY, WTVCL_BW, 18, "ET: LEGACY", .3, 14, close wolftv_changelog_3 ; open changelog_popup )
 }
 
 menuDef {
-	name		"wolftv_changelog_3"
+	name		"wolftv_changelog_4"
 	visible		0
 	fullscreen	0
 	rect		0 0 __WINDOW_WIDTH 480
@@ -309,8 +416,8 @@ menuDef {
 
 	onEsc {
 		conditionalscript ui_changelog_ingame 0
-			( "close wolftv_changelog_3 ; open ingame_main" )
-			( "close wolftv_changelog_3" )
+			( "close wolftv_changelog_4 ; open ingame_main" )
+			( "close wolftv_changelog_4" )
 	}
 
 	itemDef {
@@ -391,14 +498,14 @@ menuDef {
 		decoration
 	}
 
-	BUTTON( WTVCL_X+5, WTVCL_BY, WTVCL_BW, 18, _("MSGID_MENU_BACK"), .3, 14, conditionalscript ui_changelog_ingame 0 ( "close wolftv_changelog_3 ; open ingame_main" ) ( "close wolftv_changelog_3" ) )
-	BUTTON( WTVCL_X+10+WTVCL_BW, WTVCL_BY, WTVCL_BW, 18, _("MSGID_MENU_CHANGELOG_NEWER"), .3, 14, close wolftv_changelog_3 ; open wolftv_changelog_2 )
-	BUTTON( WTVCL_X+15+2*WTVCL_BW, WTVCL_BY, WTVCL_BW, 18, _("MSGID_MENU_CHANGELOG_OLDER"), .3, 14, close wolftv_changelog_3 ; open wolftv_changelog_4 )
-	BUTTON( WTVCL_X+20+3*WTVCL_BW, WTVCL_BY, WTVCL_BW, 18, "ET: LEGACY", .3, 14, close wolftv_changelog_3 ; open changelog_popup )
+	BUTTON( WTVCL_X+5, WTVCL_BY, WTVCL_BW, 18, _("MSGID_MENU_BACK"), .3, 14, conditionalscript ui_changelog_ingame 0 ( "close wolftv_changelog_4 ; open ingame_main" ) ( "close wolftv_changelog_4" ) )
+	BUTTON( WTVCL_X+10+WTVCL_BW, WTVCL_BY, WTVCL_BW, 18, _("MSGID_MENU_CHANGELOG_NEWER"), .3, 14, close wolftv_changelog_4 ; open wolftv_changelog_3 )
+	BUTTON( WTVCL_X+15+2*WTVCL_BW, WTVCL_BY, WTVCL_BW, 18, _("MSGID_MENU_CHANGELOG_OLDER"), .3, 14, close wolftv_changelog_4 ; open wolftv_changelog_5 )
+	BUTTON( WTVCL_X+20+3*WTVCL_BW, WTVCL_BY, WTVCL_BW, 18, "ET: LEGACY", .3, 14, close wolftv_changelog_4 ; open changelog_popup )
 }
 
 menuDef {
-	name		"wolftv_changelog_4"
+	name		"wolftv_changelog_5"
 	visible		0
 	fullscreen	0
 	rect		0 0 __WINDOW_WIDTH 480
@@ -416,8 +523,8 @@ menuDef {
 
 	onEsc {
 		conditionalscript ui_changelog_ingame 0
-			( "close wolftv_changelog_4 ; open ingame_main" )
-			( "close wolftv_changelog_4" )
+			( "close wolftv_changelog_5 ; open ingame_main" )
+			( "close wolftv_changelog_5" )
 	}
 
 	itemDef {
@@ -485,14 +592,14 @@ menuDef {
 		decoration
 	}
 
-	BUTTON( WTVCL_X+5, WTVCL_BY, WTVCL_BW, 18, _("MSGID_MENU_BACK"), .3, 14, conditionalscript ui_changelog_ingame 0 ( "close wolftv_changelog_4 ; open ingame_main" ) ( "close wolftv_changelog_4" ) )
-	BUTTON( WTVCL_X+10+WTVCL_BW, WTVCL_BY, WTVCL_BW, 18, _("MSGID_MENU_CHANGELOG_NEWER"), .3, 14, close wolftv_changelog_4 ; open wolftv_changelog_3 )
-	BUTTON( WTVCL_X+15+2*WTVCL_BW, WTVCL_BY, WTVCL_BW, 18, _("MSGID_MENU_CHANGELOG_OLDER"), .3, 14, close wolftv_changelog_4 ; open wolftv_changelog_5 )
-	BUTTON( WTVCL_X+20+3*WTVCL_BW, WTVCL_BY, WTVCL_BW, 18, "ET: LEGACY", .3, 14, close wolftv_changelog_4 ; open changelog_popup )
+	BUTTON( WTVCL_X+5, WTVCL_BY, WTVCL_BW, 18, _("MSGID_MENU_BACK"), .3, 14, conditionalscript ui_changelog_ingame 0 ( "close wolftv_changelog_5 ; open ingame_main" ) ( "close wolftv_changelog_5" ) )
+	BUTTON( WTVCL_X+10+WTVCL_BW, WTVCL_BY, WTVCL_BW, 18, _("MSGID_MENU_CHANGELOG_NEWER"), .3, 14, close wolftv_changelog_5 ; open wolftv_changelog_4 )
+	BUTTON( WTVCL_X+15+2*WTVCL_BW, WTVCL_BY, WTVCL_BW, 18, _("MSGID_MENU_CHANGELOG_OLDER"), .3, 14, close wolftv_changelog_5 ; open wolftv_changelog_6 )
+	BUTTON( WTVCL_X+20+3*WTVCL_BW, WTVCL_BY, WTVCL_BW, 18, "ET: LEGACY", .3, 14, close wolftv_changelog_5 ; open changelog_popup )
 }
 
 menuDef {
-	name		"wolftv_changelog_5"
+	name		"wolftv_changelog_6"
 	visible		0
 	fullscreen	0
 	rect		0 0 __WINDOW_WIDTH 480
@@ -510,8 +617,8 @@ menuDef {
 
 	onEsc {
 		conditionalscript ui_changelog_ingame 0
-			( "close wolftv_changelog_5 ; open ingame_main" )
-			( "close wolftv_changelog_5" )
+			( "close wolftv_changelog_6 ; open ingame_main" )
+			( "close wolftv_changelog_6" )
 	}
 
 	itemDef {
@@ -722,14 +829,14 @@ menuDef {
 		decoration
 	}
 
-	BUTTON( WTVCL_X+5, WTVCL_BY, WTVCL_BW, 18, _("MSGID_MENU_BACK"), .3, 14, conditionalscript ui_changelog_ingame 0 ( "close wolftv_changelog_5 ; open ingame_main" ) ( "close wolftv_changelog_5" ) )
-	BUTTON( WTVCL_X+10+WTVCL_BW, WTVCL_BY, WTVCL_BW, 18, _("MSGID_MENU_CHANGELOG_NEWER"), .3, 14, close wolftv_changelog_5 ; open wolftv_changelog_4 )
-	BUTTON( WTVCL_X+15+2*WTVCL_BW, WTVCL_BY, WTVCL_BW, 18, _("MSGID_MENU_CHANGELOG_OLDER"), .3, 14, close wolftv_changelog_5 ; open wolftv_changelog_6 )
-	BUTTON( WTVCL_X+20+3*WTVCL_BW, WTVCL_BY, WTVCL_BW, 18, "ET: LEGACY", .3, 14, close wolftv_changelog_5 ; open changelog_popup )
+	BUTTON( WTVCL_X+5, WTVCL_BY, WTVCL_BW, 18, _("MSGID_MENU_BACK"), .3, 14, conditionalscript ui_changelog_ingame 0 ( "close wolftv_changelog_6 ; open ingame_main" ) ( "close wolftv_changelog_6" ) )
+	BUTTON( WTVCL_X+10+WTVCL_BW, WTVCL_BY, WTVCL_BW, 18, _("MSGID_MENU_CHANGELOG_NEWER"), .3, 14, close wolftv_changelog_6 ; open wolftv_changelog_5 )
+	BUTTON( WTVCL_X+15+2*WTVCL_BW, WTVCL_BY, WTVCL_BW, 18, _("MSGID_MENU_CHANGELOG_OLDER"), .3, 14, close wolftv_changelog_6 ; open wolftv_changelog_7 )
+	BUTTON( WTVCL_X+20+3*WTVCL_BW, WTVCL_BY, WTVCL_BW, 18, "ET: LEGACY", .3, 14, close wolftv_changelog_6 ; open changelog_popup )
 }
 
 menuDef {
-	name		"wolftv_changelog_6"
+	name		"wolftv_changelog_7"
 	visible		0
 	fullscreen	0
 	rect		0 0 __WINDOW_WIDTH 480
@@ -747,8 +854,8 @@ menuDef {
 
 	onEsc {
 		conditionalscript ui_changelog_ingame 0
-			( "close wolftv_changelog_6 ; open ingame_main" )
-			( "close wolftv_changelog_6" )
+			( "close wolftv_changelog_7 ; open ingame_main" )
+			( "close wolftv_changelog_7" )
 	}
 
 	itemDef {
@@ -829,14 +936,14 @@ menuDef {
 		decoration
 	}
 
-	BUTTON( WTVCL_X+5, WTVCL_BY, WTVCL_BW, 18, _("MSGID_MENU_BACK"), .3, 14, conditionalscript ui_changelog_ingame 0 ( "close wolftv_changelog_6 ; open ingame_main" ) ( "close wolftv_changelog_6" ) )
-	BUTTON( WTVCL_X+10+WTVCL_BW, WTVCL_BY, WTVCL_BW, 18, _("MSGID_MENU_CHANGELOG_NEWER"), .3, 14, close wolftv_changelog_6 ; open wolftv_changelog_5 )
-	BUTTON( WTVCL_X+15+2*WTVCL_BW, WTVCL_BY, WTVCL_BW, 18, _("MSGID_MENU_CHANGELOG_OLDER"), .3, 14, close wolftv_changelog_6 ; open wolftv_changelog_7 )
-	BUTTON( WTVCL_X+20+3*WTVCL_BW, WTVCL_BY, WTVCL_BW, 18, "ET: LEGACY", .3, 14, close wolftv_changelog_6 ; open changelog_popup )
+	BUTTON( WTVCL_X+5, WTVCL_BY, WTVCL_BW, 18, _("MSGID_MENU_BACK"), .3, 14, conditionalscript ui_changelog_ingame 0 ( "close wolftv_changelog_7 ; open ingame_main" ) ( "close wolftv_changelog_7" ) )
+	BUTTON( WTVCL_X+10+WTVCL_BW, WTVCL_BY, WTVCL_BW, 18, _("MSGID_MENU_CHANGELOG_NEWER"), .3, 14, close wolftv_changelog_7 ; open wolftv_changelog_6 )
+	BUTTON( WTVCL_X+15+2*WTVCL_BW, WTVCL_BY, WTVCL_BW, 18, _("MSGID_MENU_CHANGELOG_OLDER"), .3, 14, close wolftv_changelog_7 ; open wolftv_changelog_8 )
+	BUTTON( WTVCL_X+20+3*WTVCL_BW, WTVCL_BY, WTVCL_BW, 18, "ET: LEGACY", .3, 14, close wolftv_changelog_7 ; open changelog_popup )
 }
 
 menuDef {
-	name		"wolftv_changelog_7"
+	name		"wolftv_changelog_8"
 	visible		0
 	fullscreen	0
 	rect		0 0 __WINDOW_WIDTH 480
@@ -854,8 +961,8 @@ menuDef {
 
 	onEsc {
 		conditionalscript ui_changelog_ingame 0
-			( "close wolftv_changelog_7 ; open ingame_main" )
-			( "close wolftv_changelog_7" )
+			( "close wolftv_changelog_8 ; open ingame_main" )
+			( "close wolftv_changelog_8" )
 	}
 
 	itemDef {
@@ -936,14 +1043,14 @@ menuDef {
 		decoration
 	}
 
-	BUTTON( WTVCL_X+5, WTVCL_BY, WTVCL_BW, 18, _("MSGID_MENU_BACK"), .3, 14, conditionalscript ui_changelog_ingame 0 ( "close wolftv_changelog_7 ; open ingame_main" ) ( "close wolftv_changelog_7" ) )
-	BUTTON( WTVCL_X+10+WTVCL_BW, WTVCL_BY, WTVCL_BW, 18, _("MSGID_MENU_CHANGELOG_NEWER"), .3, 14, close wolftv_changelog_7 ; open wolftv_changelog_6 )
-	BUTTON( WTVCL_X+15+2*WTVCL_BW, WTVCL_BY, WTVCL_BW, 18, _("MSGID_MENU_CHANGELOG_OLDER"), .3, 14, close wolftv_changelog_7 ; open wolftv_changelog_8 )
-	BUTTON( WTVCL_X+20+3*WTVCL_BW, WTVCL_BY, WTVCL_BW, 18, "ET: LEGACY", .3, 14, close wolftv_changelog_7 ; open changelog_popup )
+	BUTTON( WTVCL_X+5, WTVCL_BY, WTVCL_BW, 18, _("MSGID_MENU_BACK"), .3, 14, conditionalscript ui_changelog_ingame 0 ( "close wolftv_changelog_8 ; open ingame_main" ) ( "close wolftv_changelog_8" ) )
+	BUTTON( WTVCL_X+10+WTVCL_BW, WTVCL_BY, WTVCL_BW, 18, _("MSGID_MENU_CHANGELOG_NEWER"), .3, 14, close wolftv_changelog_8 ; open wolftv_changelog_7 )
+	BUTTON( WTVCL_X+15+2*WTVCL_BW, WTVCL_BY, WTVCL_BW, 18, _("MSGID_MENU_CHANGELOG_OLDER"), .3, 14, close wolftv_changelog_8 ; open wolftv_changelog_9 )
+	BUTTON( WTVCL_X+20+3*WTVCL_BW, WTVCL_BY, WTVCL_BW, 18, "ET: LEGACY", .3, 14, close wolftv_changelog_8 ; open changelog_popup )
 }
 
 menuDef {
-	name		"wolftv_changelog_8"
+	name		"wolftv_changelog_9"
 	visible		0
 	fullscreen	0
 	rect		0 0 __WINDOW_WIDTH 480
@@ -961,8 +1068,8 @@ menuDef {
 
 	onEsc {
 		conditionalscript ui_changelog_ingame 0
-			( "close wolftv_changelog_8 ; open ingame_main" )
-			( "close wolftv_changelog_8" )
+			( "close wolftv_changelog_9 ; open ingame_main" )
+			( "close wolftv_changelog_9" )
 	}
 
 	itemDef {
@@ -1108,7 +1215,7 @@ menuDef {
 		decoration
 	}
 
-	BUTTON( WTVCL_X+5, WTVCL_BY, WTVCL_BW, 18, _("MSGID_MENU_BACK"), .3, 14, conditionalscript ui_changelog_ingame 0 ( "close wolftv_changelog_8 ; open ingame_main" ) ( "close wolftv_changelog_8" ) )
-	BUTTON( WTVCL_X+10+WTVCL_BW, WTVCL_BY, WTVCL_BW, 18, _("MSGID_MENU_CHANGELOG_NEWER"), .3, 14, close wolftv_changelog_8 ; open wolftv_changelog_7 )
-	BUTTON( WTVCL_X+20+3*WTVCL_BW, WTVCL_BY, WTVCL_BW, 18, "ET: LEGACY", .3, 14, close wolftv_changelog_8 ; open changelog_popup )
+	BUTTON( WTVCL_X+5, WTVCL_BY, WTVCL_BW, 18, _("MSGID_MENU_BACK"), .3, 14, conditionalscript ui_changelog_ingame 0 ( "close wolftv_changelog_9 ; open ingame_main" ) ( "close wolftv_changelog_9" ) )
+	BUTTON( WTVCL_X+10+WTVCL_BW, WTVCL_BY, WTVCL_BW, 18, _("MSGID_MENU_CHANGELOG_NEWER"), .3, 14, close wolftv_changelog_9 ; open wolftv_changelog_8 )
+	BUTTON( WTVCL_X+20+3*WTVCL_BW, WTVCL_BY, WTVCL_BW, 18, "ET: LEGACY", .3, 14, close wolftv_changelog_9 ; open changelog_popup )
 }

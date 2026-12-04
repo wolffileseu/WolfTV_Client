@@ -118,6 +118,17 @@ static int      wtv_sendLen = 0;
 static qboolean wtv_helloSent = qfalse;
 static qboolean wtv_authorized = qfalse; /* set once agent hello token matches (or no token required) */
 
+/* Pipe token: cl_wtvToken, or the agent's WOLFTV_PIPE_TOKEN environment variable
+ * (not visible in the process list like a +set argument). With a token, a new
+ * connection only replaces the agent after a valid hello: it waits in the
+ * pending slot meanwhile and gets nothing. */
+static char     wtv_envToken[128];
+static SOCKET   wtv_pendSock = INVALID_SOCKET;
+static char     wtv_pendBuf[WTV_MAX_LINE + 1];
+static int      wtv_pendLen     = 0;
+static int      wtv_pendSinceMs = 0;
+static qboolean wtv_recvDiscard = qfalse; /* skip the rest of an oversize line */
+
 static int  wtv_lastStatusMs  = 0;
 static int  wtv_lastConnectMs = 0; /* used by director fallback */
 static wtvClientState_t wtv_lastReportedState = WTV_ST_DISCONNECTED;
@@ -234,6 +245,42 @@ static void WTV_CloseClient(void)
 	wtv_lastReportedState = WTV_ST_DISCONNECTED;
 }
 
+static void WTV_AdoptClient(SOCKET s);
+static void WTV_SendHello(void);
+
+static void WTV_ClosePending(void)
+{
+	if (wtv_pendSock != INVALID_SOCKET)
+	{
+		closesocket(wtv_pendSock);
+		wtv_pendSock = INVALID_SOCKET;
+	}
+	wtv_pendLen = 0;
+}
+
+/** The token the agent must send in its hello, or NULL if none is set. */
+static const char *WTV_Token(void)
+{
+	if (cl_wtvToken && cl_wtvToken->string[0] != '\0')
+	{
+		return cl_wtvToken->string;
+	}
+	return wtv_envToken[0] != '\0' ? wtv_envToken : NULL;
+}
+
+/** Constant-time comparison of two NUL-terminated strings. */
+static qboolean WTV_TokenEqual(const char *a, const char *b)
+{
+	size_t        la = strlen(a), lb = strlen(b), i;
+	unsigned char diff = (unsigned char)(la != lb);
+
+	for (i = 0; i < la && i < lb; i++)
+	{
+		diff |= (unsigned char)(a[i] ^ b[i]);
+	}
+	return (qboolean)(diff == 0);
+}
+
 static void WTV_CloseListener(void)
 {
 	if (wtv_listenSock != INVALID_SOCKET)
@@ -310,6 +357,10 @@ static void WTV_QueueLine(const char *line)
 	if (wtv_clientSock == INVALID_SOCKET || !line)
 	{
 		return;
+	}
+	if (!wtv_authorized)
+	{
+		return; /* nothing for a connection that has not shown the token */
 	}
 	len = (int)strlen(line);
 	if (len <= 0)
@@ -556,7 +607,7 @@ static qboolean WTV_ExtractInt(const char *json, const char *key, int *out)
 					}
 					while (*q >= '0' && *q <= '9')
 					{
-						val = val * 10 + (*q - '0');
+						if (val < 100000000) { val = val * 10 + (*q - '0'); } /* clamp: no int overflow */
 						q++;
 						any = qtrue;
 					}
@@ -1062,7 +1113,7 @@ static void WTV_Action(const char *kind,
                        const char *k2, const char *v2,
                        const char *rawText)
 {
-	char body[1400];
+	char body[3400]; /* room for three escaped 1023-byte fields: the closing brace is never cut */
 	char esc[1024];
 	int  svt = WTV_ServerTime();
 
@@ -1898,31 +1949,50 @@ static void WTV_DemoRing(void)
 		return;
 	}
 
-	/* selection sort by encoded svtime, newest (largest) first */
-	for (i = 0; i < numFiles - 1; i++)
+	/* newest first by the file's modification time: the server time in the
+	 * name restarts with every server (rotation to a freshly started one would
+	 * otherwise make the new segments look oldest and delete them at once) */
 	{
-		int best = i;
-		for (j = i + 1; j < numFiles; j++)
+		time_t *mt = (time_t *)Z_Malloc(sizeof(time_t) * numFiles);
+
+		for (i = 0; i < numFiles; i++)
 		{
-			if (WTV_DemoNameSvTime(files[j]) > WTV_DemoNameSvTime(files[best]))
+			char       path[MAX_OSPATH];
+			sys_stat_t sb;
+
+			Com_sprintf(path, sizeof(path), "%s%c%s", dir, PATH_SEP, files[i]);
+			mt[i] = Sys_Stat(path, &sb) == 0 ? sb.st_mtime : 0;
+		}
+		for (i = 0; i < numFiles - 1; i++)
+		{
+			int best = i;
+			for (j = i + 1; j < numFiles; j++)
 			{
-				best = j;
+				if (mt[j] > mt[best] || (mt[j] == mt[best] && WTV_DemoNameSvTime(files[j]) > WTV_DemoNameSvTime(files[best])))
+				{
+					best = j;
+				}
+			}
+			if (best != i)
+			{
+				char   *tmp = files[i];
+				time_t  tm  = mt[i];
+				files[i]    = files[best];
+				files[best] = tmp;
+				mt[i]       = mt[best];
+				mt[best]    = tm;
 			}
 		}
-		if (best != i)
-		{
-			char *tmp = files[i];
-			files[i]    = files[best];
-			files[best] = tmp;
-		}
+		Z_Free(mt);
 	}
 
-	/* delete everything past the newest `keep` (only our own wtv_* segments) */
+	/* delete everything past the newest `keep` (only our own wtv_* segments,
+	 * never the one being recorded) */
 	for (i = keep; i < numFiles; i++)
 	{
 		char path[MAX_OSPATH];
 
-		if (WTV_DemoNameSvTime(files[i]) < 0)
+		if (WTV_DemoNameSvTime(files[i]) < 0 || (wtv_demoRecording && !Q_stricmp(files[i], wtv_demoFile)))
 		{
 			continue;
 		}
@@ -2203,18 +2273,23 @@ static void WTV_HandleCommand(const char *json)
 
 	if (!Q_stricmp(cmd, "hello"))
 	{
-		if (cl_wtvToken && cl_wtvToken->string[0] != '\0')
+		const char *want = WTV_Token();
+
+		if (want)
 		{
 			char token[128];
-			if (WTV_ExtractKey(json, "token", token, sizeof(token))
-			    && !strcmp(token, cl_wtvToken->string))
+			if (WTV_ExtractKey(json, "token", token, sizeof(token)) && WTV_TokenEqual(token, want))
 			{
-				wtv_authorized = qtrue;
+				if (!wtv_authorized)
+				{
+					wtv_authorized = qtrue;
+					WTV_SendHello(); /* held back until the token was shown */
+				}
 			}
 			else
 			{
-				wtv_authorized = qfalse;
-				Com_DPrintf("WTV: agent hello without valid token\n");
+				Com_DPrintf("WTV: agent hello without valid token, closing\n");
+				WTV_CloseClient();
 			}
 		}
 		else
@@ -2315,10 +2390,18 @@ static void WTV_ProcessRecvBuffer(void)
 			}
 			line               = wtv_recvBuf + start;
 			line[lineLen]      = '\0';
-			if (lineLen > 0 && lineLen < WTV_MAX_LINE)
+			if (wtv_recvDiscard)
+			{
+				wtv_recvDiscard = qfalse; /* the tail of an oversize line */
+			}
+			else if (lineLen > 0 && lineLen < WTV_MAX_LINE)
 			{
 				Com_DPrintf("WTV: recv line: %s\n", line);
 				WTV_HandleCommand(line);
+				if (wtv_clientSock == INVALID_SOCKET)
+				{
+					return; /* the command closed the connection (bad token): buffers are reset */
+				}
 			}
 			else if (lineLen >= WTV_MAX_LINE)
 			{
@@ -2337,9 +2420,11 @@ static void WTV_ProcessRecvBuffer(void)
 	}
 	if (wtv_recvLen >= WTV_RECV_BUF - 1)
 	{
-		/* runaway garbage without newline - drop the buffer to recover */
+		/* runaway garbage without newline - drop the buffer and the rest of
+		 * that line, so its tail is never read as a command */
 		Com_DPrintf("WTV: receive buffer overflow, resetting\n");
-		wtv_recvLen = 0;
+		wtv_recvLen     = 0;
+		wtv_recvDiscard = qtrue;
 	}
 }
 
@@ -2407,21 +2492,110 @@ static void WTV_TryAccept(void)
 
 	WTV_SetNonBlocking(s);
 
+	if (WTV_Token() && wtv_clientSock != INVALID_SOCKET && wtv_authorized)
+	{
+		/* a token is set and an agent is attached: the newcomer waits in the
+		 * pending slot and replaces it only after a valid hello */
+		WTV_ClosePending();
+		wtv_pendSock    = s;
+		wtv_pendLen     = 0;
+		wtv_pendSinceMs = Com_Milliseconds();
+		return;
+	}
+	WTV_AdoptClient(s);
+}
+
+/** Make s the agent connection (replacing the old one). */
+static void WTV_AdoptClient(SOCKET s)
+{
 	if (wtv_clientSock != INVALID_SOCKET)
 	{
 		/* replace prior agent */
 		WTV_CloseClient();
 	}
-	wtv_clientSock       = s;
-	wtv_recvLen          = 0;
-	wtv_sendLen          = 0;
-	wtv_helloSent        = qfalse;
-	wtv_authorized       = (qboolean)(!cl_wtvToken || cl_wtvToken->string[0] == '\0');
-	wtv_lastConnectMs    = Com_Milliseconds();
+	wtv_clientSock        = s;
+	wtv_recvLen           = 0;
+	wtv_recvDiscard       = qfalse;
+	wtv_sendLen           = 0;
+	wtv_helloSent         = qfalse;
+	wtv_authorized        = (qboolean)(WTV_Token() == NULL);
+	wtv_lastConnectMs     = Com_Milliseconds();
 	wtv_lastReportedState = WTV_ST_DISCONNECTED;
 
-	WTV_SendHello();
+	if (wtv_authorized)
+	{
+		WTV_SendHello(); /* with a token: after the agent's valid hello */
+	}
 	Com_Printf("WTV: agent connected\n");
+}
+
+/**
+ * @brief The pending connection (token mode): its first line must be a hello
+ *        with the token, within 3 s; then it becomes the agent connection.
+ */
+static void WTV_TryPending(void)
+{
+	int   r;
+	char *nl;
+
+	if (wtv_pendSock == INVALID_SOCKET)
+	{
+		return;
+	}
+	if (Com_Milliseconds() - wtv_pendSinceMs > 3000)
+	{
+		WTV_ClosePending();
+		return;
+	}
+	r = (int)recv(wtv_pendSock, wtv_pendBuf + wtv_pendLen, WTV_MAX_LINE - wtv_pendLen, 0);
+	if (r == 0 || (r < 0 && WTV_SOCKERR != WTV_EWOULDBLOCK && WTV_SOCKERR != WTV_EAGAIN && WTV_SOCKERR != WTV_EINTR))
+	{
+		WTV_ClosePending();
+		return;
+	}
+	if (r < 0)
+	{
+		return;
+	}
+	wtv_pendLen += r;
+	wtv_pendBuf[wtv_pendLen] = '\0';
+	nl = strchr(wtv_pendBuf, '\n');
+	if (!nl)
+	{
+		if (wtv_pendLen >= WTV_MAX_LINE)
+		{
+			WTV_ClosePending();
+		}
+		return;
+	}
+	*nl = '\0';
+	{
+		char        cmd[32], token[128];
+		const char *want = WTV_Token();
+
+		if (want && WTV_ExtractKey(wtv_pendBuf, "cmd", cmd, sizeof(cmd)) && !Q_stricmp(cmd, "hello")
+		    && WTV_ExtractKey(wtv_pendBuf, "token", token, sizeof(token)) && WTV_TokenEqual(token, want))
+		{
+			int    rest = wtv_pendLen - (int)(nl + 1 - wtv_pendBuf);
+			SOCKET s    = wtv_pendSock;
+
+			wtv_pendSock = INVALID_SOCKET;
+			WTV_AdoptClient(s);
+			wtv_authorized = qtrue;
+			WTV_SendHello();
+			if (rest > 0 && rest < WTV_RECV_BUF)
+			{
+				/* lines that came right after the hello */
+				Com_Memcpy(wtv_recvBuf, nl + 1, rest);
+				wtv_recvLen = rest;
+				WTV_ProcessRecvBuffer();
+			}
+			wtv_pendLen = 0;
+			return;
+		}
+	}
+	Com_DPrintf("WTV: pending connection without a valid hello, closed\n");
+	WTV_ClosePending();
 }
 
 /*
@@ -2442,7 +2616,13 @@ static qboolean WTV_OpenListener(int port)
 		return qfalse;
 	}
 
+#ifdef _WIN32
+	/* SO_REUSEADDR on Windows would let another process bind the same port
+	 * and take over connections: exclusive instead */
+	setsockopt(wtv_listenSock, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, (const char *)&one, sizeof(one));
+#else
 	setsockopt(wtv_listenSock, SOL_SOCKET, SO_REUSEADDR, (const char *)&one, sizeof(one));
+#endif
 
 	Com_Memset(&addr, 0, sizeof(addr));
 	addr.sin_family      = AF_INET;
@@ -2481,6 +2661,25 @@ void CL_WtvControl_Init(void)
 
 	cl_wtvPort  = Cvar_Get("cl_wtvPort",  "0",  CVAR_INIT);
 	cl_wtvToken = Cvar_Get("cl_wtvToken", "",   CVAR_INIT);
+	{
+		const char *env = getenv("WOLFTV_PIPE_TOKEN");
+
+		if (env && env[0] != '\0')
+		{
+			if (strlen(env) >= sizeof(wtv_envToken))
+			{
+				Com_Printf(S_COLOR_YELLOW "WTV: WOLFTV_PIPE_TOKEN longer than %d characters - ignored\n", (int)sizeof(wtv_envToken) - 1);
+			}
+			else
+			{
+				Q_strncpyz(wtv_envToken, env, sizeof(wtv_envToken));
+			}
+		}
+	}
+	if (cl_wtvToken->string[0] != '\0' && strlen(cl_wtvToken->string) >= 128)
+	{
+		Com_Printf(S_COLOR_YELLOW "WTV: cl_wtvToken longer than 127 characters can never match\n");
+	}
 	Cvar_Get("cl_wtvTitle", "", CVAR_INIT); /* consumed by sdl_glimp.c */
 
 	/* Continuous demo recording cvars (PART 2). Registered unconditionally so
@@ -2568,6 +2767,7 @@ void CL_WtvControl_Frame(void)
 	WTV_SampleFps();
 
 	WTV_TryAccept();
+	WTV_TryPending();
 
 	/* Continuous demo recording runs independently of any connected agent;
 	 * pipeline announcements are simply dropped when nobody is listening. */
