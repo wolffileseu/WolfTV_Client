@@ -37,6 +37,7 @@
 
 cvar_t *cl_wtvIdentity; // wtv: client identity, see CL_WtvIdentity_Apply (cl_main.c)
 cvar_t *cl_wtvEtkey;    // wtv: etkey file name, see CL_EtkeyFile (cl_main.c)
+cvar_t *cl_wtvHideSpecText; // wtv: spectator text filter (cl_wtvhudfilter.c)
 
 #ifdef USE_RENDERER_DLOPEN
 cvar_t *cl_renderer;
@@ -292,6 +293,8 @@ void CL_InitCvars()
 	cl_wtvIdentity = Cvar_Get("cl_wtvIdentity", "1", 0);
 	// wtv: own etkey per instance (camera angles): command line only
 	cl_wtvEtkey = Cvar_Get("cl_wtvEtkey", "", CVAR_INIT);
+	// wtv: hide the mod's "Following ..." / "Press ..." spectator lines
+	cl_wtvHideSpecText = Cvar_Get("cl_wtvHideSpecText", "1", CVAR_ARCHIVE);
 	Cvar_Get("etVersion", cl_wtvIdentity->integer ? WOLFTV_IDENTITY : ET_VERSION, CVAR_USERINFO | CVAR_ROM);
 
 	Cvar_Get("password", "", CVAR_USERINFO);

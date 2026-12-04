@@ -691,6 +691,7 @@ void CL_ShutdownCGame(void)
 	VM_Call(cgvm, CG_SHUTDOWN);
 	VM_Free(cgvm);
 	cgvm = NULL;
+	CL_WtvHud_Reset();   // wtv: its shader handles are gone
 }
 
 /**
@@ -869,11 +870,22 @@ intptr_t CL_CgameSystemCalls(intptr_t *args)
 	case CG_R_GETMODELSHADER:
 		return re.GetShaderFromModel(args[1], args[2], args[3]);
 	case CG_R_REGISTERSHADER:
-		return re.RegisterShader(VMA(1));
+	{
+		qhandle_t h = re.RegisterShader(VMA(1));
+
+		CL_WtvHud_NoteShader(VMA(1), h);   // wtv: charsets for the spectator text filter
+		return h;
+	}
 	case CG_R_REGISTERSHADERNOMIP:
-		return re.RegisterShaderNoMip(VMA(1));
+	{
+		qhandle_t h = re.RegisterShaderNoMip(VMA(1));
+
+		CL_WtvHud_NoteShader(VMA(1), h);
+		return h;
+	}
 	case CG_R_REGISTERFONT:
 		re.RegisterFont(VMA(1), args[2], VMA(3), (args[4] == qtrue));
+		CL_WtvHud_NoteFont(VMA(3));
 		return 0;
 	case CG_R_CLEARSCENE:
 		re.ClearScene();
@@ -903,6 +915,7 @@ intptr_t CL_CgameSystemCalls(intptr_t *args)
 		re.SetGlobalFog(args[1], args[2], VMF(3), VMF(4), VMF(5), VMF(6));
 		return 0;
 	case CG_R_RENDERSCENE:
+		CL_WtvHud_Flush();   // wtv: keep the order of 2D and scenes
 		re.RenderScene(VMA(1));
 		return 0;
 	case CG_R_SAVEVIEWPARMS:
@@ -910,18 +923,21 @@ intptr_t CL_CgameSystemCalls(intptr_t *args)
 	case CG_R_RESTOREVIEWPARMS:
 		return 0;
 	case CG_R_SETCOLOR:
-		re.SetColor(VMA(1));
+		CL_WtvHud_SetColor(VMA(1));   // wtv: spectator text filter
 		return 0;
 	case CG_R_DRAWSTRETCHPIC:
-		re.DrawStretchPic(VMF(1), VMF(2), VMF(3), VMF(4), VMF(5), VMF(6), VMF(7), VMF(8), args[9]);
+		CL_WtvHud_StretchPic(VMF(1), VMF(2), VMF(3), VMF(4), VMF(5), VMF(6), VMF(7), VMF(8), args[9]);
 		return 0;
 	case CG_R_DRAWROTATEDPIC:
+		CL_WtvHud_Flush();
 		re.DrawRotatedPic(VMF(1), VMF(2), VMF(3), VMF(4), VMF(5), VMF(6), VMF(7), VMF(8), args[9], VMF(10));
 		return 0;
 	case CG_R_DRAWSTRETCHPIC_GRADIENT:
+		CL_WtvHud_Flush();
 		re.DrawStretchPicGradient(VMF(1), VMF(2), VMF(3), VMF(4), VMF(5), VMF(6), VMF(7), VMF(8), args[9], VMA(10), args[11]);
 		return 0;
 	case CG_R_DRAW2DPOLYS:
+		CL_WtvHud_Flush();
 		re.Add2dPolys(VMA(1), args[2], args[3]);
 		return 0;
 	case CG_R_MODELBOUNDS:
@@ -1095,12 +1111,14 @@ intptr_t CL_CgameSystemCalls(intptr_t *args)
 	case CG_R_LOADDYNAMICSHADER:
 		return re.LoadDynamicShader(VMA(1), VMA(2));
 	case CG_R_RENDERTOTEXTURE:
+		CL_WtvHud_Flush();
 		re.RenderToTexture(args[1], args[2], args[3], args[4], args[5]);
 		return 0;
 	case CG_R_GETTEXTUREID:
 		return re.GetTextureId(VMA(1));
 	// flush gl rendering buffers
 	case CG_R_FINISH:
+		CL_WtvHud_Flush();
 		re.Finish();
 		return 0;
 
@@ -1263,6 +1281,7 @@ void CL_InitCGame(void)
 	int        t1, t2;
 
 	t1 = Sys_Milliseconds();
+	CL_WtvHud_Reset();   // wtv: the new cgame registers its fonts again
 
 	// put away the console
 	Con_Close();
@@ -1355,6 +1374,7 @@ qboolean CL_GameCompleteCommand(void)
 void CL_CGameRendering(void)
 {
 	VM_Call(cgvm, CG_DRAW_ACTIVE_FRAME, cl.serverTime, 0, clc.demo.playing);
+	CL_WtvHud_Flush();   // wtv: send on what the spectator text filter held back
 	VM_Debug(0);
 }
 

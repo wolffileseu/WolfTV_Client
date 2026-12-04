@@ -528,6 +528,15 @@ const unsigned char *CL_WtvBranding_SplashPNG(unsigned int *size);
 void CL_WtvBranding_Register(void);
 void CL_WtvBranding_DrawOverlay(void);
 
+/* Wolffiles TV - spectator text filter (cl_wtvhudfilter.c) */
+extern cvar_t *cl_wtvHideSpecText;
+void CL_WtvHud_Reset(void);
+void CL_WtvHud_NoteShader(const char *name, qhandle_t h);
+void CL_WtvHud_NoteFont(const void *font);
+void CL_WtvHud_Flush(void);
+void CL_WtvHud_SetColor(const float *rgba);
+void CL_WtvHud_StretchPic(float x, float y, float w, float h, float s1, float t1, float s2, float t2, qhandle_t shader);
+
 /* Wolffiles TV - client identity (cl_main.c) */
 extern cvar_t *cl_wtvIdentity;
 extern cvar_t *cl_wtvEtkey;

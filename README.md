@@ -99,6 +99,7 @@ All WolfTV settings start with `cl_wtv`. Normal players never need to change the
 | `cl_wtvIdentity` | `1` | `1`: servers see `WolfTV <version>`. `0`: they see the original ET: Legacy identity. |
 | `cl_wtvBranding` | `1` | WolfTV overlay on the connect and loading screens. |
 | `cl_wtvEtkey` | *(empty)* | Own etkey file (e.g. `etkey-a2`, command line only), so several WolfTV clients can share one folder on the same server — used for the agent's camera angles. |
+| `cl_wtvHideSpecText` | `1` | Hides the mod's spectator lines ("Following ...", "Press L to open Limbo Menu ...", "SPECTATOR") in the picture; the stream overlay shows the player on air. Works for any mod; `2` logs what the filter reads. |
 | `in_wtvMouseMode` | `2` | Menu mouse: `2` automatic, `1` always absolute, `0` stock. |
 
 The full reference, including the agent wire protocol, is in **[docs/PATCHES-WTV.md](docs/PATCHES-WTV.md)**.

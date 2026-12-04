@@ -48,6 +48,7 @@ change them via `systeminfo`.
 | `cl_wtvFbMax`    | `300`   | Upper bound (seconds) for the director `follownext` cadence.     |
 | `cl_wtvIdentity` | `1`     | Client identity sent to servers. `1`: `WolfTV <ver> <cpu> <date>` and 2.60b-client mode; `0`: upstream `ET Legacy <ver> <cpu> <date>`. Not archived, settable at runtime (not `CVAR_INIT`), latched per connection. See "Client identity". |
 | `cl_wtvEtkey`    | `""`    | etkey file name in `etmain/` (default `etkey`), e.g. `etkey-a2`; created if missing. Command line only (`CVAR_INIT`). Must start with `etkey`, `[A-Za-z0-9._-]`, max 32 chars, else ignored. Lets several clients share a homepath without "Duplicate etkey" (agent camera angles). Hello cap `etkey`. |
+| `cl_wtvHideSpecText` | `1` | Hide the mod's spectator lines ("Following <name>" with its flag/class/rank icons, "Press ... Limbo Menu / follow ...", the free camera's "SPECTATOR") -- the stream overlay names the player on air. `0` off, `2` also prints every text run the filter reads (diagnosis). See "Spectator text filter". |
 | `cl_wtvBranding` | `1`     | Draw the WolfTV badge and "Powered by Wolffiles.eu" over the connect and map loading screens (every mod). Archived. See "Branding". |
 
 ### Continuous demo recording cvars
@@ -375,6 +376,28 @@ the `demo` start/stop events it received.
 Recording runs independently of an attached agent — the `demo` pipeline
 announcements are simply dropped when nobody is listening, but the files
 are still written and the ring maintained.
+
+## Spectator text filter (`cl_wtvHideSpecText`, `cl_wtvhudfilter.c`)
+
+The spectator lines are drawn by the server's cgame (any mod), so the engine
+filters them on their way to the renderer, for every mod alike:
+
+- `CG_R_SETCOLOR` / `CG_R_DRAWSTRETCHPIC` of one cgame frame are held back and
+  sent on in the same order at the next other draw call (`RenderScene`,
+  rotated pic, gradient, 2D polys, render to texture, `R_FINISH`) and after
+  `CG_DRAW_ACTIVE_FRAME`.
+- Glyphs are recognised from shader + texture coordinates: the 16x16 grid of a
+  `gfx/2d/...chars` charset registered by the cgame (old mods' `CG_DrawChar`),
+  or the glyph table of a font registered with `CG_R_REGISTERFONT` (ET:Legacy
+  and newer mods; another spot on a font page = a drawn blank).
+- Glyphs drawn one after another on one line form a run; a run starting with
+  `Following`, `Press `/`Click ` + limbo/follow/..., or exactly `SPECTATOR` is
+  dropped with the icons and text drawn right before/after it on the same line
+  and the icons drawn just before it right above its start (ET:Legacy's team
+  flag with its frame). Everything else (kill feed, chat, compass, HUD) stays.
+- Tested 2026-12-04: ET:Legacy 2.86.0 mod (omni-bots, following + free camera)
+  and NoQuarter 1.2.7 (i386 build). Another mod drawing these lines differently:
+  run with `cl_wtvHideSpecText 2` and read the `wtvhud: run ...` lines.
 
 ## Hooks (all marked `/* Wolffiles TV */`)
 
