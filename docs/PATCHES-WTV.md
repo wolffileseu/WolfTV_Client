@@ -276,9 +276,12 @@ The agent sends chat **into** the game with an ordinary `exec` of `say`.
 environment variable `WOLFTV_PIPE_TOKEN`), the agent must include a matching
 `token` before `exec` will be executed. Since 1.6.0, with a token: the client
 sends its own `hello` (and any event) only after the agent's valid hello; a
-wrong token closes the connection; while an authorised agent is attached, a
-new connection waits in a pending slot and replaces it only if its first line
-is a valid hello within 3 s. Without a token nothing changed. `query`
+wrong token closes the connection; every new connection waits in a pending
+slot and becomes the agent connection (replacing an attached agent) only if
+its first line is a valid hello within 3 s; only an authorised agent counts as
+connected (the fallback director stays on otherwise); agent connections are
+closed abortively (no TIME_WAIT on the port, which Windows binds exclusively).
+Without a token nothing changed. `query`
 requests read-only state and is answered with a single `reply` line; it
 is gated by the same authorisation as `exec`. The only `what` currently
 supported is `players`, sourced by scanning the gamestate configstrings

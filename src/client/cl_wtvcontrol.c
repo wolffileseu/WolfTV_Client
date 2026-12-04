@@ -184,7 +184,9 @@ int CL_WtvControl_LastAgentMs(void)
  */
 qboolean CL_WtvControl_AgentConnected(void)
 {
-	return (qboolean)(wtv_clientSock != INVALID_SOCKET);
+	/* only an agent that showed the token counts (keeps the fallback director
+	 * on while just some local program holds a connection) */
+	return (qboolean)(wtv_clientSock != INVALID_SOCKET && wtv_authorized);
 }
 
 /**
@@ -231,11 +233,23 @@ static void WTV_SetNonBlocking(SOCKET s)
 #endif
 }
 
+/** Close without TIME_WAIT on our port, so a restarted ET can bind it again
+ *  at once (Windows binds it exclusively). */
+static void WTV_CloseAbort(SOCKET s)
+{
+	struct linger lg;
+
+	lg.l_onoff  = 1;
+	lg.l_linger = 0;
+	setsockopt(s, SOL_SOCKET, SO_LINGER, (const char *)&lg, sizeof(lg));
+	closesocket(s);
+}
+
 static void WTV_CloseClient(void)
 {
 	if (wtv_clientSock != INVALID_SOCKET)
 	{
-		closesocket(wtv_clientSock);
+		WTV_CloseAbort(wtv_clientSock);
 		wtv_clientSock = INVALID_SOCKET;
 	}
 	wtv_recvLen        = 0;
@@ -252,7 +266,7 @@ static void WTV_ClosePending(void)
 {
 	if (wtv_pendSock != INVALID_SOCKET)
 	{
-		closesocket(wtv_pendSock);
+		WTV_CloseAbort(wtv_pendSock);
 		wtv_pendSock = INVALID_SOCKET;
 	}
 	wtv_pendLen = 0;
@@ -2492,10 +2506,10 @@ static void WTV_TryAccept(void)
 
 	WTV_SetNonBlocking(s);
 
-	if (WTV_Token() && wtv_clientSock != INVALID_SOCKET && wtv_authorized)
+	if (WTV_Token())
 	{
-		/* a token is set and an agent is attached: the newcomer waits in the
-		 * pending slot and replaces it only after a valid hello */
+		/* a token is set: every newcomer waits in the pending slot and becomes
+		 * the agent (replacing the old one) only after a valid hello */
 		WTV_ClosePending();
 		wtv_pendSock    = s;
 		wtv_pendLen     = 0;
@@ -2542,11 +2556,6 @@ static void WTV_TryPending(void)
 	{
 		return;
 	}
-	if (Com_Milliseconds() - wtv_pendSinceMs > 3000)
-	{
-		WTV_ClosePending();
-		return;
-	}
 	r = (int)recv(wtv_pendSock, wtv_pendBuf + wtv_pendLen, WTV_MAX_LINE - wtv_pendLen, 0);
 	if (r == 0 || (r < 0 && WTV_SOCKERR != WTV_EWOULDBLOCK && WTV_SOCKERR != WTV_EAGAIN && WTV_SOCKERR != WTV_EINTR))
 	{
@@ -2555,14 +2564,16 @@ static void WTV_TryPending(void)
 	}
 	if (r < 0)
 	{
-		return;
+		r = 0; /* nothing new this frame */
 	}
 	wtv_pendLen += r;
 	wtv_pendBuf[wtv_pendLen] = '\0';
 	nl = strchr(wtv_pendBuf, '\n');
 	if (!nl)
 	{
-		if (wtv_pendLen >= WTV_MAX_LINE)
+		/* the time limit only applies while no complete line is there (a long
+		 * frame -- map load -- must not drop a hello that arrived in time) */
+		if (wtv_pendLen >= WTV_MAX_LINE || Com_Milliseconds() - wtv_pendSinceMs > 3000)
 		{
 			WTV_ClosePending();
 		}
@@ -2731,6 +2742,7 @@ void CL_WtvControl_Shutdown(void)
 		return;
 	}
 	WTV_CloseClient();
+	WTV_ClosePending();
 	WTV_CloseListener();
 #ifdef _WIN32
 	if (wtv_wsaStarted)
