@@ -99,6 +99,7 @@ static cvar_t *cl_wtvDemoSecs = NULL; /* segment length in seconds */
 static cvar_t *cl_wtvDemoPath = NULL; /* demo root under fs_homepath, one subdir per mod */
 static cvar_t *cl_wtvDemoDir  = NULL; /* pre-1.3.0 name of the root, used if cl_wtvDemoPath is "" */
 static cvar_t *cl_wtvDemoKeep = NULL; /* ring size: newest N segments kept */
+static cvar_t *cl_wtvObitType = NULL; /* obituary eType override, 0 = auto (ET SDK or known mod) */
 
 static qboolean wtv_initialized = qfalse;
 
@@ -1471,6 +1472,8 @@ entity, re-arm when it leaves the snapshot.
 ================================================================================
 */
 
+static int WTV_ObituaryType(void);
+
 /**
  * @brief Map a meansOfDeath_t to a short weapon/cause name. Enum-name based so
  *        it is robust against MOD_* reordering. Returns NULL if unmapped.
@@ -1638,7 +1641,7 @@ static void WTV_EmitKill(int victim, int attacker, int mod, int base)
 	char        aName[MAX_NAME_LENGTH];
 	char        vEsc[MAX_NAME_LENGTH * 2 + 4];
 	char        aEsc[MAX_NAME_LENGTH * 2 + 4];
-	const char *weap = WTV_ModName(mod);
+	const char *weap = (WTV_ObituaryType() == ET_EVENTS + EV_OBITUARY) ? WTV_ModName(mod) : NULL;
 	int         svt  = WTV_ServerTime();
 	qboolean    world = (qboolean)(attacker < 0 || attacker >= MAX_CLIENTS || attacker == ENTITYNUM_WORLD);
 	qboolean    self  = (qboolean)(!world && attacker == victim);
@@ -1676,6 +1679,47 @@ static void WTV_EmitKill(int victim, int attacker, int mod, int base)
 	Com_DPrintf("wtv kill: %d -> %d (mod %d) svtime %d\n", attacker, victim, mod, svt);
 }
 
+/*
+ * Mods that are not built on the ET 2.60 SDK's entity/event lists send their
+ * obituary with another eType. TrueCombat:Elite 0.49 (gamename "tcetest"):
+ * ET_EVENTS 62 + EV_OBITUARY 75 = 137, found with a TC:E server (Kill lines
+ * in the server log vs. the snapshot entities). Its meansOfDeath_t is its own
+ * too, so no ET weapon name is attached there.
+ */
+#define WTV_OBIT_TCE 137
+
+/**
+ * @brief Is the server's mod TrueCombat:Elite (serverinfo gamename)?
+ */
+static qboolean WTV_ServerIsTce(void)
+{
+	const char *info;
+
+	if (cls.state < CA_CONNECTED)
+	{
+		return qfalse;
+	}
+	info = cl.gameState.stringData + cl.gameState.stringOffsets[CS_SERVERINFO];
+	return (qboolean)(!Q_stricmpn(Info_ValueForKey(info, "gamename"), "tce", 3));
+}
+
+/**
+ * @brief The eType of an obituary event entity on this server:
+ *        cl_wtvObitType when set, else the known mod's, else the ET SDK's.
+ */
+static int WTV_ObituaryType(void)
+{
+	if (cl_wtvObitType && cl_wtvObitType->integer > 0)
+	{
+		return cl_wtvObitType->integer;
+	}
+	if (WTV_ServerIsTce())
+	{
+		return WTV_OBIT_TCE;
+	}
+	return ET_EVENTS + EV_OBITUARY;
+}
+
 /**
  * @brief Called from CL_ParseSnapshot after cl.snap becomes current. Scans the
  *        snapshot's entity events for obituaries and emits one kill/selfkill
@@ -1686,6 +1730,7 @@ void CL_WtvControl_OnSnapshot(void)
 	static qboolean seen[MAX_GENTITIES];
 	int             i;
 	int             base;
+	int             obitType;
 
 	if (!CL_WtvControl_Enabled() || !cl.snap.valid)
 	{
@@ -1693,14 +1738,15 @@ void CL_WtvControl_OnSnapshot(void)
 	}
 
 	Com_Memset(seen, 0, sizeof(seen));
-	base = WTV_PlayerCsBase();
+	base     = WTV_PlayerCsBase();
+	obitType = WTV_ObituaryType();
 
 	for (i = 0; i < cl.snap.numEntities; i++)
 	{
 		const entityState_t *es = &cl.parseEntities[(cl.snap.parseEntitiesNum + i) & (MAX_PARSE_ENTITIES - 1)];
 		int                 num = es->number;
 
-		if (es->eType != ET_EVENTS + EV_OBITUARY)
+		if (es->eType != obitType)
 		{
 			continue;
 		}
@@ -2714,6 +2760,7 @@ void CL_WtvControl_Init(void)
 	cl_wtvDemoPath = Cvar_Get("cl_wtvDemoPath", "wtvdemos", CVAR_ARCHIVE);
 	cl_wtvDemoDir  = Cvar_Get("cl_wtvDemoDir",  "",         CVAR_ARCHIVE); /* pre-1.3.0 name */
 	cl_wtvDemoKeep = Cvar_Get("cl_wtvDemoKeep", "10",       CVAR_ARCHIVE);
+	cl_wtvObitType = Cvar_Get("cl_wtvObitType", "0",        CVAR_ARCHIVE);
 
 	if (cl_wtvPort->integer <= 0 || cl_wtvPort->integer > 65535)
 	{

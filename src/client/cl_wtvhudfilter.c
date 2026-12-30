@@ -215,14 +215,16 @@ static qboolean WtvHud_IsSpecLine(const char *text)
 	{
 		return qtrue;
 	}
-	if (!Q_stricmp(p, "spectator"))
+	if (!Q_stricmp(p, "spectator") || !Q_stricmp(p, "spectating"))
 	{
-		return qtrue;       // the free camera's label
+		return qtrue;       // the free camera's label (TrueCombat:Elite: "Spectating")
 	}
 	if (!Q_stricmpn(p, "press ", 6) || !Q_stricmpn(p, "click ", 6))
 	{
 		return Q_stristr(p, "limbo") || Q_stristr(p, "follow") || Q_stristr(p, "multiview")
-		       || Q_stristr(p, "spectat") || Q_stristr(p, "free") || Q_stristr(p, "join");
+		       || Q_stristr(p, "spectat") || Q_stristr(p, "free") || Q_stristr(p, "join")
+		       || Q_stristr(p, "deploy")      // TrueCombat:Elite: "Press L to open Deploy Menu"
+		       || Q_stristr(p, "to hide");    // TrueCombat:Elite: "Press (key) to hide" (objective panel)
 	}
 	return qfalse;
 }

@@ -1,0 +1,5 @@
+^dWolfTV 1.7.1
+
+* TrueCombat:Elite: kills reach the agent, its spectator
+  lines ("Spectating", "Press L to open Deploy Menu") are hidden
+* cl_wtvObitType: obituary event type for other mods
