@@ -1695,7 +1695,8 @@ static void WTV_EmitKill(int victim, int attacker, int mod, int base)
  * with the victim's name (every SDK cgame prints its obituary text to the
  * console) right after it. A type is taken after WTV_OBIT_LEARN_HITS such
  * deaths with few misses (victim seen alive after the event, or nothing at all
- * within WTV_OBIT_WINDOW_MS); a learned type that keeps missing is dropped and
+ * within WTV_OBIT_WINDOW_MS) and at least one victim outside slot 0 (many
+ * events leave otherEntityNum at 0); a learned type that keeps missing is dropped and
  * learned again. cl_wtvObitType > 0 forces a type, -1 always
  * learns (also on legacy/TC:E).
  */
@@ -1720,6 +1721,7 @@ static char          wtv_obitGame[64];                   /* gamename the learnin
 static int           wtv_obitLearned;                    /* learned eType, 0 = none yet */
 static int           wtv_obitHits[WTV_OBIT_TYPE_MAX + 1];
 static int           wtv_obitMiss[WTV_OBIT_TYPE_MAX + 1];
+static qboolean      wtv_obitOther[WTV_OBIT_TYPE_MAX + 1]; /* a hit with a victim other than slot 0 */
 static wtvObitCand_t wtv_obitCands[WTV_OBIT_MAX_CANDS];
 static int           wtv_obitNumCands;
 static int           wtv_obitSeq;                        /* snapshots seen */
@@ -1836,6 +1838,7 @@ static void WTV_ObitResetLearning(void)
 	wtv_obitNumCands = 0;
 	Com_Memset(wtv_obitHits, 0, sizeof(wtv_obitHits));
 	Com_Memset(wtv_obitMiss, 0, sizeof(wtv_obitMiss));
+	Com_Memset(wtv_obitOther, 0, sizeof(wtv_obitOther));
 }
 
 /**
@@ -1927,6 +1930,10 @@ static void WTV_ObitLearn(const qboolean *isNewEvent, int base)
 		if (c->named || (cur[c->victim] == 1 && died >= c->seq - 1 && died <= wtv_obitSeq))
 		{
 			wtv_obitHits[c->type]++;
+			if (c->victim != 0)
+			{
+				wtv_obitOther[c->type] = qtrue;
+			}
 		}
 		else if ((cur[c->victim] == 0 && wtv_obitSeq > c->seq) || cls.realtime - c->time > WTV_OBIT_WINDOW_MS)
 		{
@@ -1996,8 +2003,10 @@ static void WTV_ObitLearn(const qboolean *isNewEvent, int base)
 
 		for (i = WTV_OBIT_TYPE_MIN; i <= WTV_OBIT_TYPE_MAX; i++)
 		{
-			if (wtv_obitHits[i] >= WTV_OBIT_LEARN_HITS && wtv_obitMiss[i] * 3 < wtv_obitHits[i]
-			    && (!best || wtv_obitHits[i] > wtv_obitHits[best]))
+			/* a hit on another slot than 0 is needed: many events leave
+			 * otherEntityNum at 0, which looks like a victim in slot 0 */
+			if (wtv_obitHits[i] >= WTV_OBIT_LEARN_HITS && wtv_obitMiss[i] * 3 < wtv_obitHits[i] && wtv_obitOther[i]
+			    && (!best || wtv_obitHits[i] - wtv_obitMiss[i] > wtv_obitHits[best] - wtv_obitMiss[best]))
 			{
 				best = i;
 			}
