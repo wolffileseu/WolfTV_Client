@@ -99,7 +99,8 @@ static cvar_t *cl_wtvDemoSecs = NULL; /* segment length in seconds */
 static cvar_t *cl_wtvDemoPath = NULL; /* demo root under fs_homepath, one subdir per mod */
 static cvar_t *cl_wtvDemoDir  = NULL; /* pre-1.3.0 name of the root, used if cl_wtvDemoPath is "" */
 static cvar_t *cl_wtvDemoKeep = NULL; /* ring size: newest N segments kept */
-static cvar_t *cl_wtvObitType = NULL; /* obituary eType override, 0 = auto (ET SDK or known mod) */
+static cvar_t *cl_wtvObitType = NULL; /* obituary eType: 0 = known mod or learned, > 0 forced, -1 always learned */
+static cvar_t *cl_wtvObitLearned = NULL; /* learned obituary eTypes, "gamename:type ..." (kept across restarts) */
 
 static qboolean wtv_initialized = qfalse;
 
@@ -1473,6 +1474,7 @@ entity, re-arm when it leaves the snapshot.
 */
 
 static int WTV_ObituaryType(void);
+static const char *WTV_ServerGame(void);
 
 /**
  * @brief Map a meansOfDeath_t to a short weapon/cause name. Enum-name based so
@@ -1641,7 +1643,7 @@ static void WTV_EmitKill(int victim, int attacker, int mod, int base)
 	char        aName[MAX_NAME_LENGTH];
 	char        vEsc[MAX_NAME_LENGTH * 2 + 4];
 	char        aEsc[MAX_NAME_LENGTH * 2 + 4];
-	const char *weap = (WTV_ObituaryType() == ET_EVENTS + EV_OBITUARY) ? WTV_ModName(mod) : NULL;
+	const char *weap = (WTV_ObituaryType() == ET_EVENTS + EV_OBITUARY && !Q_stricmp(WTV_ServerGame(), "legacy")) ? WTV_ModName(mod) : NULL;
 	int         svt  = WTV_ServerTime();
 	qboolean    world = (qboolean)(attacker < 0 || attacker >= MAX_CLIENTS || attacker == ENTITYNUM_WORLD);
 	qboolean    self  = (qboolean)(!world && attacker == victim);
@@ -1680,44 +1682,359 @@ static void WTV_EmitKill(int victim, int attacker, int mod, int base)
 }
 
 /*
- * Mods that are not built on the ET 2.60 SDK's entity/event lists send their
- * obituary with another eType. TrueCombat:Elite 0.49 (gamename "tcetest"):
- * ET_EVENTS 62 + EV_OBITUARY 75 = 137, found with a TC:E server (Kill lines
- * in the server log vs. the snapshot entities). Its meansOfDeath_t is its own
- * too, so no ET weapon name is attached there.
+ * The obituary's eType is the mod's ET_EVENTS + EV_OBITUARY, and mods number
+ * both lists differently (checked in their sources / decompiled modules):
+ *   ET:Legacy mod  62 + 68 = 130
+ *   ETPro 3.2.6    ET_EVENTS 61 (G_TempEntity adds 0x3d)
+ *   silEnT 0.9.0   EV_OBITUARY 63 (EV_PAIN..EV_DEATH3 removed)
+ *   TC:E 0.49      62 + 75 = 137 (found with a TC:E server)
+ * So legacy and TC:E servers get their known value; on every other mod the
+ * client learns it: an obituary is a new event entity whose victim
+ * (otherEntityNum) has just died - the victim's player entity gets EF_DEAD, or
+ * the followed player's playerState turns PM_DEAD, or the cgame prints a line
+ * with the victim's name (every SDK cgame prints its obituary text to the
+ * console) right after it. A type is taken after WTV_OBIT_LEARN_HITS such
+ * deaths with few misses (victim seen alive after the event, or nothing at all
+ * within WTV_OBIT_WINDOW_MS); a learned type that keeps missing is dropped and
+ * learned again. cl_wtvObitType > 0 forces a type, -1 always
+ * learns (also on legacy/TC:E).
  */
-#define WTV_OBIT_TCE 137
+#define WTV_OBIT_TCE        137
+#define WTV_OBIT_LEARN_HITS 2
+#define WTV_OBIT_TYPE_MIN   32   /* freestanding events start at ET_EVENTS (61/62 in SDK mods) */
+#define WTV_OBIT_TYPE_MAX   255  /* eType travels in 8 bits */
+#define WTV_OBIT_MAX_CANDS  32
+#define WTV_OBIT_WINDOW_MS  1500 /* the cgame prints once it renders a frame */
+
+typedef struct
+{
+	int      type;
+	int      victim;
+	int      seq;
+	int      time;                    /* cls.realtime when seen */
+	qboolean named;                   /* the victim's name was printed since */
+	char     name[MAX_NAME_LENGTH];   /* victim's name, colour codes removed */
+} wtvObitCand_t;
+
+static char          wtv_obitGame[64];                   /* gamename the learning belongs to */
+static int           wtv_obitLearned;                    /* learned eType, 0 = none yet */
+static int           wtv_obitHits[WTV_OBIT_TYPE_MAX + 1];
+static int           wtv_obitMiss[WTV_OBIT_TYPE_MAX + 1];
+static wtvObitCand_t wtv_obitCands[WTV_OBIT_MAX_CANDS];
+static int           wtv_obitNumCands;
+static int           wtv_obitSeq;                        /* snapshots seen */
+static signed char   wtv_obitDead[MAX_CLIENTS];          /* last snapshot: -1 unseen, 0 alive, 1 dead */
+static int           wtv_obitDiedAt[MAX_CLIENTS];        /* seq of the last alive -> dead change */
+static int           wtv_obitEvType[MAX_GENTITIES];      /* eType of each event entity last snapshot, 0 = none */
 
 /**
- * @brief Is the server's mod TrueCombat:Elite (serverinfo gamename)?
+ * @brief The server's mod (serverinfo gamename), "" when not connected.
  */
-static qboolean WTV_ServerIsTce(void)
+static const char *WTV_ServerGame(void)
 {
 	const char *info;
 
 	if (cls.state < CA_CONNECTED)
 	{
-		return qfalse;
+		return "";
 	}
 	info = cl.gameState.stringData + cl.gameState.stringOffsets[CS_SERVERINFO];
-	return (qboolean)(!Q_stricmpn(Info_ValueForKey(info, "gamename"), "tce", 3));
+	return Info_ValueForKey(info, "gamename");
 }
 
 /**
- * @brief The eType of an obituary event entity on this server:
- *        cl_wtvObitType when set, else the known mod's, else the ET SDK's.
+ * @brief The eType remembered for a mod in cl_wtvObitLearned, 0 if none.
  */
-static int WTV_ObituaryType(void)
+static int WTV_ObitCacheGet(const char *game)
 {
+	char        tok[96];
+	const char *p;
+	size_t      gl = strlen(game);
+
+	if (!cl_wtvObitLearned || !game[0])
+	{
+		return 0;
+	}
+	p = cl_wtvObitLearned->string;
+	while (*p)
+	{
+		size_t n = strcspn(p, " ");
+
+		if (n < sizeof(tok))
+		{
+			Com_Memcpy(tok, p, n);
+			tok[n] = '\0';
+			if (n > gl + 1 && tok[gl] == ':' && !Q_stricmpn(tok, game, (int)gl))
+			{
+				int t = atoi(tok + gl + 1);
+
+				return (t >= WTV_OBIT_TYPE_MIN && t <= WTV_OBIT_TYPE_MAX) ? t : 0;
+			}
+		}
+		p += n;
+		while (*p == ' ')
+		{
+			p++;
+		}
+	}
+	return 0;
+}
+
+/**
+ * @brief Remember (type > 0) or forget (0) a mod's eType in cl_wtvObitLearned.
+ */
+static void WTV_ObitCacheSet(const char *game, int type)
+{
+	char        out[MAX_CVAR_VALUE_STRING];
+	char        tok[96];
+	const char *p;
+	size_t      gl = strlen(game);
+
+	if (!cl_wtvObitLearned || !game[0] || strchr(game, ' ') || strchr(game, ':'))
+	{
+		return;
+	}
+	out[0] = '\0';
+	if (type > 0)
+	{
+		Com_sprintf(out, sizeof(out), "%s:%d", game, type);
+	}
+	p = cl_wtvObitLearned->string;
+	while (*p)
+	{
+		size_t n = strcspn(p, " ");
+
+		if (n < sizeof(tok))
+		{
+			Com_Memcpy(tok, p, n);
+			tok[n] = '\0';
+			if (!(n > gl && tok[gl] == ':' && !Q_stricmpn(tok, game, (int)gl))
+			    && strlen(out) + n + 2 < sizeof(out))
+			{
+				if (out[0])
+				{
+					Q_strcat(out, sizeof(out), " ");
+				}
+				Q_strcat(out, sizeof(out), tok);
+			}
+		}
+		p += n;
+		while (*p == ' ')
+		{
+			p++;
+		}
+	}
+	Cvar_Set("cl_wtvObitLearned", out);
+}
+
+/**
+ * @brief Forget everything learned about obituaries (other mod, or a bad lock).
+ */
+static void WTV_ObitResetLearning(void)
+{
+	wtv_obitLearned  = 0;
+	wtv_obitNumCands = 0;
+	Com_Memset(wtv_obitHits, 0, sizeof(wtv_obitHits));
+	Com_Memset(wtv_obitMiss, 0, sizeof(wtv_obitMiss));
+}
+
+/**
+ * @brief Known obituary eType of the server's mod, 0 when it must be learned.
+ */
+static int WTV_ObitKnownType(void)
+{
+	const char *game = WTV_ServerGame();
+
 	if (cl_wtvObitType && cl_wtvObitType->integer > 0)
 	{
 		return cl_wtvObitType->integer;
 	}
-	if (WTV_ServerIsTce())
+	if (cl_wtvObitType && cl_wtvObitType->integer < 0)
+	{
+		return 0;
+	}
+	if (!Q_stricmpn(game, "tce", 3))
 	{
 		return WTV_OBIT_TCE;
 	}
-	return ET_EVENTS + EV_OBITUARY;
+	if (!Q_stricmp(game, "legacy"))
+	{
+		return ET_EVENTS + EV_OBITUARY;
+	}
+	return 0;
+}
+
+/**
+ * @brief The eType of an obituary event entity on this server: forced, known
+ *        or learned; 0 while it is still being learned.
+ */
+static int WTV_ObituaryType(void)
+{
+	int known = WTV_ObitKnownType();
+
+	return known ? known : wtv_obitLearned;
+}
+
+/**
+ * @brief One snapshot of learning: note who just died, match earlier
+ *        candidates, take new event entities as candidates, lock a type.
+ */
+static void WTV_ObitLearn(const qboolean *isNewEvent, int base)
+{
+	signed char cur[MAX_CLIENTS];
+	int         i, j;
+	const char *game = WTV_ServerGame();
+
+	if (Q_stricmp(game, wtv_obitGame))
+	{
+		Q_strncpyz(wtv_obitGame, game, sizeof(wtv_obitGame));
+		WTV_ObitResetLearning();
+		wtv_obitLearned = WTV_ObitCacheGet(game); /* checked like a fresh lock */
+	}
+
+	/* who is dead in this snapshot (visible players and the followed one) */
+	Com_Memset(cur, -1, sizeof(cur));
+	for (i = 0; i < cl.snap.numEntities; i++)
+	{
+		const entityState_t *es = &cl.parseEntities[(cl.snap.parseEntitiesNum + i) & (MAX_PARSE_ENTITIES - 1)];
+
+		if (es->eType == ET_PLAYER && es->number >= 0 && es->number < MAX_CLIENTS)
+		{
+			cur[es->number] = (es->eFlags & EF_DEAD) ? 1 : 0;
+		}
+	}
+	if (cl.snap.ps.pm_type != PM_SPECTATOR && cl.snap.ps.clientNum >= 0 && cl.snap.ps.clientNum < MAX_CLIENTS)
+	{
+		cur[cl.snap.ps.clientNum] = (cl.snap.ps.pm_type == PM_DEAD || cl.snap.ps.stats[STAT_HEALTH] <= 0) ? 1 : 0;
+	}
+	for (i = 0; i < MAX_CLIENTS; i++)
+	{
+		if (cur[i] == 1 && wtv_obitDead[i] == 0)
+		{
+			wtv_obitDiedAt[i] = wtv_obitSeq;
+		}
+		wtv_obitDead[i] = cur[i];
+	}
+
+	/* earlier candidates: the victim died around the event or its name was
+	 * printed -> hit; seen alive a snapshot later, or nothing within the
+	 * window -> miss */
+	for (i = 0, j = 0; i < wtv_obitNumCands; i++)
+	{
+		wtvObitCand_t *c    = &wtv_obitCands[i];
+		int           died  = wtv_obitDiedAt[c->victim];
+
+		if (c->named || (cur[c->victim] == 1 && died >= c->seq - 1 && died <= wtv_obitSeq))
+		{
+			wtv_obitHits[c->type]++;
+		}
+		else if ((cur[c->victim] == 0 && wtv_obitSeq > c->seq) || cls.realtime - c->time > WTV_OBIT_WINDOW_MS)
+		{
+			wtv_obitMiss[c->type]++;
+		}
+		else
+		{
+			wtv_obitCands[j++] = *c;
+		}
+	}
+	wtv_obitNumCands = j;
+
+	/* new event entities that look like an obituary become candidates */
+	for (i = 0; i < cl.snap.numEntities; i++)
+	{
+		const entityState_t *es = &cl.parseEntities[(cl.snap.parseEntitiesNum + i) & (MAX_PARSE_ENTITIES - 1)];
+
+		if (es->eType < WTV_OBIT_TYPE_MIN || es->eType > WTV_OBIT_TYPE_MAX || !isNewEvent[i])
+		{
+			continue;
+		}
+		if (es->otherEntityNum < 0 || es->otherEntityNum >= MAX_CLIENTS)
+		{
+			continue;
+		}
+		if (!(es->otherEntityNum2 >= 0 && es->otherEntityNum2 < MAX_CLIENTS) && es->otherEntityNum2 < ENTITYNUM_WORLD)
+		{
+			continue; /* attacker is a client or the world */
+		}
+		if (es->eventParm < 0 || es->eventParm > 255 || wtv_obitNumCands >= WTV_OBIT_MAX_CANDS)
+		{
+			continue;
+		}
+		{
+			wtvObitCand_t *c = &wtv_obitCands[wtv_obitNumCands];
+
+			WTV_ResolveClientName(es->otherEntityNum, base, c->name, sizeof(c->name));
+			Q_CleanStr(c->name);
+			if (!c->name[0])
+			{
+				continue; /* no such player */
+			}
+			c->type  = es->eType;
+			c->victim = es->otherEntityNum;
+			c->seq   = wtv_obitSeq;
+			c->time  = cls.realtime;
+			c->named = qfalse;
+			wtv_obitNumCands++;
+		}
+	}
+
+	if (wtv_obitLearned)
+	{
+		int t = wtv_obitLearned;
+
+		if (wtv_obitMiss[t] >= 3 && wtv_obitMiss[t] * 2 > wtv_obitHits[t])
+		{
+			Com_Printf("wtv: obituary eType %d dropped for %s (%d deaths matched, %d misses), learning again\n",
+			           t, wtv_obitGame[0] ? wtv_obitGame : "?", wtv_obitHits[t], wtv_obitMiss[t]);
+			WTV_ObitCacheSet(wtv_obitGame, 0);
+			WTV_ObitResetLearning();
+		}
+		return;
+	}
+	{
+		int best = 0;
+
+		for (i = WTV_OBIT_TYPE_MIN; i <= WTV_OBIT_TYPE_MAX; i++)
+		{
+			if (wtv_obitHits[i] >= WTV_OBIT_LEARN_HITS && wtv_obitMiss[i] * 3 < wtv_obitHits[i]
+			    && (!best || wtv_obitHits[i] > wtv_obitHits[best]))
+			{
+				best = i;
+			}
+		}
+		if (best)
+		{
+			wtv_obitLearned = best;
+			WTV_ObitCacheSet(wtv_obitGame, best);
+			Com_Printf("wtv: obituary eType %d learned for %s (%d deaths matched)\n",
+			           best, wtv_obitGame[0] ? wtv_obitGame : "?", wtv_obitHits[best]);
+		}
+	}
+}
+
+/**
+ * @brief Called from CL_ConsolePrint: a printed line with the name of a
+ *        pending obituary candidate's victim marks it as an obituary (the
+ *        cgame prints "X was killed by Y" when it handles the event).
+ */
+void CL_WtvControl_OnConsoleText(const char *txt)
+{
+	char clean[512];
+	int  i;
+
+	if (!wtv_obitNumCands || !txt || !txt[0])
+	{
+		return;
+	}
+	Q_strncpyz(clean, txt, sizeof(clean));
+	Q_CleanStr(clean);
+	for (i = 0; i < wtv_obitNumCands; i++)
+	{
+		if (!wtv_obitCands[i].named && strlen(wtv_obitCands[i].name) >= 3 && Q_stristr(clean, wtv_obitCands[i].name))
+		{
+			wtv_obitCands[i].named = qtrue;
+		}
+	}
 }
 
 /**
@@ -1728,6 +2045,8 @@ static int WTV_ObituaryType(void)
 void CL_WtvControl_OnSnapshot(void)
 {
 	static qboolean seen[MAX_GENTITIES];
+	static qboolean isNew[MAX_PARSE_ENTITIES];
+	static int      evType[MAX_GENTITIES];
 	int             i;
 	int             base;
 	int             obitType;
@@ -1737,9 +2056,35 @@ void CL_WtvControl_OnSnapshot(void)
 		return;
 	}
 
+	/* event entities new in this snapshot (not there with the same eType before) */
+	Com_Memset(evType, 0, sizeof(evType));
+	for (i = 0; i < cl.snap.numEntities && i < MAX_PARSE_ENTITIES; i++)
+	{
+		const entityState_t *es = &cl.parseEntities[(cl.snap.parseEntitiesNum + i) & (MAX_PARSE_ENTITIES - 1)];
+
+		isNew[i] = qfalse;
+		if (es->number < 0 || es->number >= MAX_GENTITIES || es->eType < WTV_OBIT_TYPE_MIN)
+		{
+			continue;
+		}
+		isNew[i]            = (qboolean)(wtv_obitEvType[es->number] != es->eType);
+		evType[es->number]  = es->eType;
+	}
+	Com_Memcpy(wtv_obitEvType, evType, sizeof(wtv_obitEvType));
+
+	wtv_obitSeq++;
+	base = WTV_PlayerCsBase();
+	if (!WTV_ObitKnownType() || wtv_obitLearned)
+	{
+		WTV_ObitLearn(isNew, base);
+	}
+
 	Com_Memset(seen, 0, sizeof(seen));
-	base     = WTV_PlayerCsBase();
 	obitType = WTV_ObituaryType();
+	if (!obitType)
+	{
+		return; /* still learning */
+	}
 
 	for (i = 0; i < cl.snap.numEntities; i++)
 	{
@@ -2761,6 +3106,7 @@ void CL_WtvControl_Init(void)
 	cl_wtvDemoDir  = Cvar_Get("cl_wtvDemoDir",  "",         CVAR_ARCHIVE); /* pre-1.3.0 name */
 	cl_wtvDemoKeep = Cvar_Get("cl_wtvDemoKeep", "10",       CVAR_ARCHIVE);
 	cl_wtvObitType = Cvar_Get("cl_wtvObitType", "0",        CVAR_ARCHIVE);
+	cl_wtvObitLearned = Cvar_Get("cl_wtvObitLearned", "",   CVAR_ARCHIVE);
 
 	if (cl_wtvPort->integer <= 0 || cl_wtvPort->integer > 65535)
 	{

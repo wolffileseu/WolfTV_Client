@@ -515,6 +515,7 @@ void CL_WtvControl_OnMapChange(const char *mapname);
 void CL_WtvControl_OnDisconnect(const char *reason);
 void CL_WtvControl_ServerCommand(void);
 void CL_WtvControl_OnSnapshot(void);
+void CL_WtvControl_OnConsoleText(const char *txt);
 
 /* Wolffiles TV - cl_wtvdirector */
 void CL_WtvDirector_Frame(void);

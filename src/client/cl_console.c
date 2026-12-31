@@ -611,6 +611,8 @@ void CL_ConsolePrint(char *txt)
 		Q_strcat(cls.clipboard.buffer, cls.clipboard.bufferSize, txt);
 	}
 
+	CL_WtvControl_OnConsoleText(txt); // WolfTV: obituary learning (cl_wtvcontrol.c)
+
 	// for some demos we don't want to ever show anything on the console
 	if (cl_noprint && cl_noprint->integer)
 	{

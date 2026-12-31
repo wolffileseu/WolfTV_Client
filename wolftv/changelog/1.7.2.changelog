@@ -1,0 +1,5 @@
+^dWolfTV 1.7.2
+
+* Kills on every mod: the camera learns the mod's kill
+  event (silEnT, N!tmod, ETPro, NoQuarter, ...) after two
+  deaths and remembers it (cl_wtvObitLearned)
