@@ -1745,14 +1745,35 @@ static const char *WTV_ServerGame(void)
 }
 
 /**
+ * @brief A gamename as a cl_wtvObitLearned key: spaces and ':' become '_'
+ *        (RtcwPro's is "RtcwPro 1.4").
+ */
+static void WTV_ObitCacheKey(const char *game, char *out, size_t outSize)
+{
+	char *c;
+
+	Q_strncpyz(out, game, outSize);
+	for (c = out; *c; c++)
+	{
+		if (*c == ' ' || *c == ':')
+		{
+			*c = '_';
+		}
+	}
+}
+
+/**
  * @brief The eType remembered for a mod in cl_wtvObitLearned, 0 if none.
  */
-static int WTV_ObitCacheGet(const char *game)
+static int WTV_ObitCacheGet(const char *gamename)
 {
 	char        tok[96];
+	char        game[64];
 	const char *p;
-	size_t      gl = strlen(game);
+	size_t      gl;
 
+	WTV_ObitCacheKey(gamename, game, sizeof(game));
+	gl = strlen(game);
 	if (!cl_wtvObitLearned || !game[0])
 	{
 		return 0;
@@ -1785,14 +1806,17 @@ static int WTV_ObitCacheGet(const char *game)
 /**
  * @brief Remember (type > 0) or forget (0) a mod's eType in cl_wtvObitLearned.
  */
-static void WTV_ObitCacheSet(const char *game, int type)
+static void WTV_ObitCacheSet(const char *gamename, int type)
 {
 	char        out[MAX_CVAR_VALUE_STRING];
 	char        tok[96];
+	char        game[64];
 	const char *p;
-	size_t      gl = strlen(game);
+	size_t      gl;
 
-	if (!cl_wtvObitLearned || !game[0] || strchr(game, ' ') || strchr(game, ':'))
+	WTV_ObitCacheKey(gamename, game, sizeof(game));
+	gl = strlen(game);
+	if (!cl_wtvObitLearned || !game[0])
 	{
 		return;
 	}
