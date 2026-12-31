@@ -202,8 +202,20 @@ static ID_INLINE float WtvHud_Mid(const wtvhDraw_t *d)
 	return d->y + d->h * 0.5f;
 }
 
-/** Does the text of a run start a spectator line? */
-static qboolean WtvHud_IsSpecLine(const char *text)
+/*
+ * Is a text run a spectator line? WTVH_LINE: drop it with what is drawn
+ * next to it on its line (flag, rank/class icons, the name); WTVH_RUN: drop
+ * only the run (a label or hint on its own -- the scoreboard writes
+ * "SPECTATOR" in a spectator's row, whose name and ping must stay).
+ * The texts were checked in the mods' cgames with the Wolffiles knowledge
+ * base (vanilla, ET:Legacy, ETPub, ETPro, silEnT, N!tmod, Jaymod, NoQuarter;
+ * RTCW 1.4, OSP, RtcwPro).
+ */
+#define WTVH_NO   0
+#define WTVH_LINE 1
+#define WTVH_RUN  2
+
+static int WtvHud_IsSpecLine(const char *text)
 {
 	const char *p = text;
 
@@ -213,20 +225,52 @@ static qboolean WtvHud_IsSpecLine(const char *text)
 	}
 	if (!Q_stricmpn(p, "following", 9))
 	{
-		return qtrue;
+		return WTVH_LINE;
 	}
-	if (!Q_stricmp(p, "spectator") || !Q_stricmp(p, "spectating"))
+	// the followed player in limbo (CG_DrawFollow): "Deploying in 12 seconds",
+	// "Bonus Life! Deploying in ...", "No more deployments this round"
+	if (!Q_stricmpn(p, "deploying in ", 13) || !Q_stricmpn(p, "bonus life! deploying in", 24)
+	    || !Q_stricmp(p, "no more deployments this round"))
 	{
-		return qtrue;       // the free camera's label (TrueCombat:Elite: "Spectating")
+		return WTVH_LINE;
+	}
+	// the free camera's label: "SPECTATOR", TrueCombat:Elite "Spectating",
+	// ETPub/ETPro "SHOUTCASTER", ETPro "SCRIPTED CAM"
+	if (!Q_stricmp(p, "spectator") || !Q_stricmp(p, "spectating") || !Q_stricmp(p, "shoutcaster")
+	    || !Q_stricmp(p, "scripted cam"))
+	{
+		return WTVH_RUN;
+	}
+	// the vote box's second line for a spectator (legacy classic style: "Can't")
+	if (!Q_stricmp(p, "cannot vote as spectator") || !Q_stricmp(p, "can't vote as spectator"))
+	{
+		return WTVH_RUN;
+	}
+	// warmup ready hint, shown while the followed player is in limbo
+	if (!Q_stricmpn(p, "type \\ready", 11) || !Q_stricmpn(p, "type \\notready", 14))
+	{
+		return WTVH_RUN;
+	}
+	// server centerprint to an idle spectator (silEnT and others)
+	if (!Q_stricmpn(p, "10 seconds until inactivity drop", 32))
+	{
+		return WTVH_RUN;
 	}
 	if (!Q_stricmpn(p, "press ", 6) || !Q_stricmpn(p, "click ", 6))
 	{
-		return Q_stristr(p, "limbo") || Q_stristr(p, "follow") || Q_stristr(p, "multiview")
-		       || Q_stristr(p, "spectat") || Q_stristr(p, "free") || Q_stristr(p, "join")
-		       || Q_stristr(p, "deploy")      // TrueCombat:Elite: "Press L to open Deploy Menu"
-		       || Q_stristr(p, "to hide");    // TrueCombat:Elite: "Press (key) to hide" (objective panel)
+		if (Q_stristr(p, "limbo") || Q_stristr(p, "follow") || Q_stristr(p, "multiview")
+		    || Q_stristr(p, "spectat") || Q_stristr(p, "free") || Q_stristr(p, "join")
+		    || Q_stristr(p, "deploy")       // TrueCombat:Elite: "Press L to open Deploy Menu"
+		    || Q_stristr(p, "to hide"))     // TrueCombat:Elite: "Press (key) to hide" (objective panel)
+		{
+			return WTVH_LINE;
+		}
+		if (Q_stristr(p, "to start") || Q_stristr(p, "to unready"))
+		{
+			return WTVH_RUN;                // warmup: "Press F3 to start"
+		}
 	}
-	return qfalse;
+	return WTVH_NO;
 }
 
 /**
@@ -242,6 +286,7 @@ static int WtvHud_Run(int start)
 	float px  = 0, pw = 0;
 	int   pch = -1;
 	float minX, maxX, minY, maxY, gap;
+	qboolean runOnly = qfalse;
 
 	for (i = start; i < wtvhCount; i++)
 	{
@@ -302,7 +347,7 @@ static int WtvHud_Run(int start)
 	{
 		char     joined[sizeof(text)];
 		char     *line = text, *p;
-		qboolean hit;
+		int      hit;
 
 		// as one line (a blank drawn out of place may look like a new pass)
 		Q_strncpyz(joined, text, sizeof(joined));
@@ -330,6 +375,7 @@ static int WtvHud_Run(int start)
 		{
 			return end;
 		}
+		runOnly = (qboolean)(hit == WTVH_RUN);
 	}
 
 	// the run itself
@@ -352,6 +398,11 @@ static int WtvHud_Run(int start)
 		maxX    = MAX(maxX, d->x + d->w);
 		minY    = MIN(minY, d->y);
 		maxY    = MAX(maxY, d->y + d->h);
+	}
+
+	if (runOnly)
+	{
+		return end;
 	}
 
 	// what is drawn right before/after it on the same line: flag, class and

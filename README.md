@@ -37,7 +37,7 @@ also run it as a normal ET client with its own look.
 | | |
 |---|---|
 | 📡 **Agent control** | A local JSON-over-TCP channel (`127.0.0.1` only, optional token) lets the WolfTV agent query the game, run commands and receive live events. Since 1.6.0 the agent hands every instance a secret pipe token, so no other local program can drive the client. It is completely off for normal players (`cl_wtvPort 0`). |
-| 🧹 **Clean picture** | Since 1.7.0 the mod's spectator lines ("Following ...", "Press L to open Limbo Menu ...", "SPECTATOR") are hidden for every mod — the overlay names the player on air. `cl_wtvHideSpecText 0` shows them again. |
+| 🧹 **Clean picture** | Since 1.7.0 the mod's spectator lines ("Following ...", "Press L to open Limbo Menu ...", "SPECTATOR"; since 1.7.3 also "Deploying in ...", "Cannot vote as Spectator", warmup "Press F3 to start", checked against ETPub, ETPro, silEnT, N!tmod, Jaymod and NoQuarter) are hidden for every mod — the overlay names the player on air. `cl_wtvHideSpecText 0` shows them again. |
 | 💀 **Kills on every mod** | Since 1.7.2 the camera learns each mod's kill event by itself (silEnT, N!tmod, ETPro, NoQuarter, Jaymod, ...) after two deaths and remembers it, so kill highlights and replays work on every server, not only on the ET:Legacy mod. |
 | 🎯 **TrueCombat:Elite** | Since 1.7.1 the cameras also work on TC:E servers (32-bit builds, TC:E's game modules are 32-bit): kills reach the agent and TC:E's spectator lines ("Spectating", "Press L to open Deploy Menu") are hidden too. |
 | 🎯 **Action events** | Kills, revives, dynamite, objectives, constructions and round start/end are reported live with the server time, so the director can cut to where the fight is and find the moment in the demo. |
@@ -102,7 +102,7 @@ All WolfTV settings start with `cl_wtv`. Normal players never need to change the
 | `cl_wtvIdentity` | `1` | `1`: servers see `WolfTV <version>`. `0`: they see the original ET: Legacy identity. |
 | `cl_wtvBranding` | `1` | WolfTV overlay on the connect and loading screens. |
 | `cl_wtvEtkey` | *(empty)* | Own etkey file (e.g. `etkey-a2`, command line only), so several WolfTV clients can share one folder on the same server — used for the agent's camera angles. |
-| `cl_wtvHideSpecText` | `1` | Hides the mod's spectator lines ("Following ...", "Press L to open Limbo Menu ...", "SPECTATOR"; on TC:E "Spectating", "Press L to open Deploy Menu") in the picture; the stream overlay shows the player on air. Works for any mod; `2` logs what the filter reads. |
+| `cl_wtvHideSpecText` | `1` | Hides the mod's spectator lines ("Following ...", "Deploying in ...", "Press L to open Limbo Menu ...", "SPECTATOR", "Cannot vote as Spectator"; on TC:E "Spectating", "Press L to open Deploy Menu") in the picture; the stream overlay shows the player on air. Works for any mod; `2` logs what the filter reads. |
 | `cl_wtvObitType` | `0` | Event type of kill messages (obituaries). `0` = automatic: known for the ET:Legacy mod and TrueCombat:Elite, learned on every other mod (after two deaths). A number forces a type, `-1` always learns. |
 | `cl_wtvObitLearned` | `""` | Kill event types the camera has learned, per mod (`gamename:type`, e.g. `nq:123`); kept across restarts. Clear it to learn again. |
 | `in_wtvMouseMode` | `2` | Menu mouse: `2` automatic, `1` always absolute, `0` stock. |
@@ -142,7 +142,7 @@ below. The `wtv:` commits are the WolfTV changes. Everything else is upstream ET
 <summary><b>For developers: what differs from upstream ET: Legacy</b></summary>
 
 * The client binary is **`wolftv` / `wolftv.exe`** (upstream: `etl` / `etl.exe`). The window title is
-  "WolfTV", and the banner/console show `WolfTV 1.7.2 (based on ET:Legacy, GPLv3)`.
+  "WolfTV", and the banner/console show `WolfTV 1.7.3 (based on ET:Legacy, GPLv3)`.
 * Engine contracts are unchanged: `etmain`, `legacy` and other `fs_game` dirs, pk3 names, cvar names
   and the homepath still use the ET: Legacy names. Servers see the client as `WolfTV <ver> <platform> <date>`
   (`cl_wtvIdentity 0` restores the upstream `ET Legacy ...` identity).

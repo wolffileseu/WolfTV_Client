@@ -1,0 +1,6 @@
+^dWolfTV 1.7.3
+
+* Cleaner picture on every mod: the followed player's
+  "Deploying in ...", "No more deployments", "Cannot vote
+  as Spectator", warmup "Press F3 to start", SHOUTCASTER
+  are hidden too; scoreboard names of spectators stay

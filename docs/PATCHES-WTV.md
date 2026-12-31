@@ -31,6 +31,7 @@ game servers the client identifies itself as `WolfTV <ver> <cpu> <date>`
 | 1.7.0 | spectator text filter `cl_wtvHideSpecText` (`cl_wtvhudfilter.c`): the mod's "Following ..." line with its icons, "Press ... Limbo Menu / follow ..." and "SPECTATOR" are dropped on the way to the renderer, for every mod (glyphs recognised from charset grid / registered fonts); `2` logs the text runs; tested with the ET:Legacy mod + NoQuarter |
 | 1.7.1 | TrueCombat:Elite (`tcetest`): obituaries have eType 137 there (ET_EVENTS 62 + its EV_OBITUARY 75) -> detected from serverinfo `gamename` (`tce*`), no ET weapon name; `cl_wtvObitType` overrides the type for other non-SDK mods; text filter also drops "Spectating" and "Press ..." lines with "deploy" / "to hide"; tested with a TC:E 0.49 server (etlded i386, `libstdc++.so.5`): spectate, follow, chat, kills, demo segments, `wtvdemo` replay |
 | 1.7.2 | Obituary eType per mod: mods number ET_EVENTS and EV_OBITUARY differently (ETPro ET_EVENTS 61, silEnT EV_OBITUARY 63, NoQuarter 123 in total, legacy 130, TC:E 137) -> known for gamename `legacy` and `tce*`, learned elsewhere (`WTV_ObitLearn`): candidates = new event entities (eType 32..255, victim a connected client, attacker a client or world); hit = victim's ET_PLAYER entity gets EF_DEAD / followed playerState PM_DEAD within a snapshot, or a console line (`CL_ConsolePrint` hook `CL_WtvControl_OnConsoleText`) with the victim's clean name (>= 3 chars) within 1.5 s; miss = victim seen alive a snapshot later or nothing in the window; lock after 2 hits with misses*3 < hits and one hit on a victim outside slot 0 (many events leave otherEntityNum 0; without that rule RtcwPro taught 36), drop after >= 3 misses with misses*2 > hits; cached per gamename in `cl_wtvObitLearned` (spaces and `:` of the gamename as `_`, e.g. `RtcwPro_1.4`); weapon names only on `legacy`; tested: legacy server learned 130 in free cam, NoQuarter 1.2.7 (i386) learned 123 and reused it after a restart |
+| 1.7.3 | Text filter checked against the cgames of ET 2.60b, legacy, ETPub, ETPro, silEnT, N!tmod, Jaymod, NoQuarter (Wolffiles MCP workflow, every text verified twice): new line matches `Deploying in `, `Bonus Life! Deploying in`, `No more deployments this round`; new run-only matches (`WTVH_RUN`, no neighbours) `SHOUTCASTER`, `SCRIPTED CAM`, `Cannot vote as Spectator` / `Can't vote as Spectator` (whole run; legacy's `... Y:%i N:%i` panel footer stays), `Type \ready` / `Type \notready`, `Press ... to start/to unready`, `10 seconds until inactivity drop`; `SPECTATOR`/`Spectating` became run-only (the scoreboard cell took the spectator's name and ping with it); tested with a classifier harness over all audited texts + viewer texts, live on legacy (limbo countdown) |
 | 1.5.0 | `cl_wtvEtkey`: own etkey file per instance (command line only), hello cap `etkey` -- for the agent's camera angles sharing one homepath; fix: the start-up profile (`+set cl_profile`, `defaultprofile.dat`) is no longer reset when `cl_profile` (ROM) is registered, so settings are written to `profiles/<name>/etconfig.cfg` again instead of the shared mod-folder `etconfig.cfg`; tested on an ETLTV TV server |
 
 Release notes per version live in `wolftv/release-notes/<version>.md`; the
@@ -395,11 +396,18 @@ filters them on their way to the renderer, for every mod alike:
   `gfx/2d/...chars` charset registered by the cgame (old mods' `CG_DrawChar`),
   or the glyph table of a font registered with `CG_R_REGISTERFONT` (ET:Legacy
   and newer mods; another spot on a font page = a drawn blank).
-- Glyphs drawn one after another on one line form a run; a run starting with
-  `Following`, `Press `/`Click ` + limbo/follow/..., or exactly `SPECTATOR` is
+- Glyphs drawn one after another on one line form a run. `WtvHud_IsSpecLine`
+  sorts it: a *line* (`Following`, `Deploying in `, `Bonus Life! Deploying in`,
+  `No more deployments this round`, `Press `/`Click ` + limbo/follow/...) is
   dropped with the icons and text drawn right before/after it on the same line
   and the icons drawn just before it right above its start (ET:Legacy's team
-  flag with its frame). Everything else (kill feed, chat, compass, HUD) stays.
+  flag with its frame); a *run* (labels and hints on their own: `SPECTATOR`,
+  `Spectating`, `SHOUTCASTER`, `SCRIPTED CAM`, `Cannot vote as Spectator`, the
+  warmup ready hints, the inactivity warning) is dropped alone, so the
+  scoreboard's "SPECTATOR" cell does not take the row's name with it.
+  Everything else (kill feed, chat, votes, compass, HUD) stays. The texts were
+  checked in the cgames of ET 2.60b, legacy, ETPub, ETPro, silEnT, N!tmod,
+  Jaymod and NoQuarter (Wolffiles ET knowledge base, 2026-12-31).
 - Tested 2026-12-04: ET:Legacy 2.86.0 mod (omni-bots, following + free camera)
   and NoQuarter 1.2.7 (i386 build). Another mod drawing these lines differently:
   run with `cl_wtvHideSpecText 2` and read the `wtvhud: run ...` lines.
