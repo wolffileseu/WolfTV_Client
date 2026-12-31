@@ -1,0 +1,17 @@
+^dWolfTV 1.7.4
+
+* Checked against the mods' sources: right player
+  slots on TV servers and with renamed names; bots
+  are marked for the agent
+* Chat: ETPro chat arrives, umlauts and = % readable
+  on N!tmod, ETPro and ET:Legacy, team chat without
+  [lof](name) (place); private messages are marked
+  and never reach the stream
+* Kills: team kills marked, team switches not sent,
+  weapon names on ET 2.60 and ETPub servers, safer
+  learning of the kill event
+* Speclocked teams and a player in limbo are told
+  to the agent; demos go on after a mod's stoprecord
+* No agent: follows a player 3 s after joining
+* Warmup countdown under the follow line stays,
+  ETPro's flag above it is hidden

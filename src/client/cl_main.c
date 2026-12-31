@@ -592,10 +592,11 @@ void CL_Disconnect(qboolean showMainMenu)
 		return;
 	}
 
-	/* Wolffiles TV - notify agent (best-effort; empty reason when unknown) */
+	/* Wolffiles TV - notify agent; the server's refusal text (e.g. "Too many
+	 * connections from your IP") when there is one, so the agent can tell why */
 	if (cls.state != CA_DISCONNECTED)
 	{
-		CL_WtvControl_OnDisconnect("");
+		CL_WtvControl_OnDisconnect(clc.serverMessage);
 	}
 
 	// shutting down the client so enter full screen ui mode

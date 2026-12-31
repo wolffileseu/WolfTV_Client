@@ -32,6 +32,7 @@ game servers the client identifies itself as `WolfTV <ver> <cpu> <date>`
 | 1.7.1 | TrueCombat:Elite (`tcetest`): obituaries have eType 137 there (ET_EVENTS 62 + its EV_OBITUARY 75) -> detected from serverinfo `gamename` (`tce*`), no ET weapon name; `cl_wtvObitType` overrides the type for other non-SDK mods; text filter also drops "Spectating" and "Press ..." lines with "deploy" / "to hide"; tested with a TC:E 0.49 server (etlded i386, `libstdc++.so.5`): spectate, follow, chat, kills, demo segments, `wtvdemo` replay |
 | 1.7.2 | Obituary eType per mod: mods number ET_EVENTS and EV_OBITUARY differently (ETPro ET_EVENTS 61, silEnT EV_OBITUARY 63, NoQuarter 123 in total, legacy 130, TC:E 137) -> known for gamename `legacy` and `tce*`, learned elsewhere (`WTV_ObitLearn`): candidates = new event entities (eType 32..255, victim a connected client, attacker a client or world); hit = victim's ET_PLAYER entity gets EF_DEAD / followed playerState PM_DEAD within a snapshot, or a console line (`CL_ConsolePrint` hook `CL_WtvControl_OnConsoleText`) with the victim's clean name (>= 3 chars) within 1.5 s; miss = victim seen alive a snapshot later or nothing in the window; lock after 2 hits with misses*3 < hits and one hit on a victim outside slot 0 (many events leave otherEntityNum 0; without that rule RtcwPro taught 36), drop after >= 3 misses with misses*2 > hits; cached per gamename in `cl_wtvObitLearned` (spaces and `:` of the gamename as `_`, e.g. `RtcwPro_1.4`); weapon names only on `legacy`; tested: legacy server learned 130 in free cam, NoQuarter 1.2.7 (i386) learned 123 and reused it after a restart |
 | 1.7.3 | Text filter checked against the cgames of ET 2.60b, legacy, ETPub, ETPro, silEnT, N!tmod, Jaymod, NoQuarter (Wolffiles MCP workflow, every text verified twice): new line matches `Deploying in `, `Bonus Life! Deploying in`, `No more deployments this round`; new run-only matches (`WTVH_RUN`, no neighbours) `SHOUTCASTER`, `SCRIPTED CAM`, `Cannot vote as Spectator` / `Can't vote as Spectator` (whole run; legacy's `... Y:%i N:%i` panel footer stays), `Type \ready` / `Type \notready`, `Press ... to start/to unready`, `10 seconds until inactivity drop`; `SPECTATOR`/`Spectating` became run-only (the scoreboard cell took the spectator's name and ping with it); tested with a classifier harness over all audited texts + viewer texts, live on legacy (limbo countdown) |
+| 1.7.4 | Mod audit (Wolffiles MCP, every finding verified): player slots anchored by name (exactly one match) or else `CS_PLAYERS` 689 (TV servers, renamed names, duplicate names), one `WTV_PlayerBase` for players/kills/chat, computed for kills only when an obituary needs it; players `"bot":true` (key `skill`); chat: ETPro `c`/`tc`/`bc`, `=XX` decoded on `nitmod`/`etpro`, legacy `\u{N}` decoded, `[lof]`/`[lon]`/`[nol]` and the team `(name) (location): ` prefix removed, `"private":true` for private messages, `"tv":true` for TV-server viewers; kills: learning counts "seen alive" as a miss first (the killing bullet's HIT_FLESH named the shooter), locks after 3 hits only with a lead of one net hit, ignores attacker ENTITYNUM_NONE; weapon names for `etmain`/`etpub` (ET 2.60 `modNames[]` + ETPub tail); `"team_kill":true`, switchteam not sent where the table names it; status `speclock` / `limbo`; demo segment restarted after an outside `stoprecord`; fallback director follows 3 s after `team s` and every 5 s in free cam; text filter: a run is one string (warmup countdown under the follow line stays), ETPro's flag after the line dropped; the `disconnected` event carries the server's refusal text (`clc.serverMessage`, e.g. "Too many connections from your IP") so the agent can block an angle on a per-IP limit |
 | 1.5.0 | `cl_wtvEtkey`: own etkey file per instance (command line only), hello cap `etkey` -- for the agent's camera angles sharing one homepath; fix: the start-up profile (`+set cl_profile`, `defaultprofile.dat`) is no longer reset when `cl_profile` (ROM) is registered, so settings are written to `profiles/<name>/etconfig.cfg` again instead of the shared mod-folder `etconfig.cfg`; tested on an ETLTV TV server |
 
 Release notes per version live in `wolftv/release-notes/<version>.md`; the
@@ -53,7 +54,7 @@ change them via `systeminfo`.
 | `cl_wtvIdentity` | `1`     | Client identity sent to servers. `1`: `WolfTV <ver> <cpu> <date>` and 2.60b-client mode; `0`: upstream `ET Legacy <ver> <cpu> <date>`. Not archived, settable at runtime (not `CVAR_INIT`), latched per connection. See "Client identity". |
 | `cl_wtvEtkey`    | `""`    | etkey file name in `etmain/` (default `etkey`), e.g. `etkey-a2`; created if missing. Command line only (`CVAR_INIT`). Must start with `etkey`, `[A-Za-z0-9._-]`, max 32 chars, else ignored. Lets several clients share a homepath without "Duplicate etkey" (agent camera angles). Hello cap `etkey`. |
 | `cl_wtvHideSpecText` | `1` | Hide the mod's spectator lines ("Following <name>" with its flag/class/rank icons, "Press ... Limbo Menu / follow ...", the free camera's "SPECTATOR"; TrueCombat:Elite: "Spectating", "Press ... Deploy Menu", "Press (key) to hide") -- the stream overlay names the player on air. `0` off, `2` also prints every text run the filter reads (diagnosis). See "Spectator text filter". |
-| `cl_wtvObitType` | `0` | eType of obituary (kill) event entities. `0` = automatic: `ET_EVENTS + EV_OBITUARY` (130) on gamename `legacy`, 137 on TrueCombat:Elite (`tce*`), learned on every other mod. `> 0` forces a type, `-1` always learns. ET weapon names are attached only on `legacy`. |
+| `cl_wtvObitType` | `0` | eType of obituary (kill) event entities. `0` = automatic: `ET_EVENTS + EV_OBITUARY` (130) on gamename `legacy`, 137 on TrueCombat:Elite (`tce*`), learned on every other mod (lock after 3 matched deaths with a lead of one net hit over every other type). `> 0` forces a type, `-1` always learns. Weapon names are attached only on `legacy`, `etmain` and `etpub`. |
 | `cl_wtvObitLearned` | `""` | Archived cache of learned obituary eTypes, `gamename:type` separated by spaces; read when the mod changes, a type that keeps missing is removed. |
 | `cl_wtvBranding` | `1`     | Draw the WolfTV badge and "Powered by Wolffiles.eu" over the connect and map loading screens (every mod). Archived. See "Branding". |
 
@@ -89,7 +90,8 @@ Every 5 seconds and on any state transition:
 
 ```json
 {"ev":"status","state":"<state>","server":"<host:port>","map":"<map>",
- "following":"<name or empty>","following_slot":<int>,"fps":<int>,"percent":<int>}
+ "following":"<name or empty>","following_slot":<int>,"fps":<int>,"percent":<int>
+ [,"speclock":<1|2|3>][,"limbo":true]}
 ```
 
 `<state>` is exactly one of `connecting`, `downloading`, `loading`,
@@ -100,6 +102,22 @@ download name and `percent` is the download progress.
 followed when the snapshot player state has the `PMF_FOLLOW` flag set, or
 `-1` for a free camera or when no valid snapshot is available (only read
 when `cls.state == CA_ACTIVE` and `cl.snap.valid`).
+
+Optional (1.7.4, absent otherwise, old agents ignore them):
+
+- `speclock`: bitmask of the teams the server locks from spectators
+  (1 = axis, 2 = allies), only while the camera floats free and only when
+  > 0. Free spectators get `ps.powerups[PW_BLACKOUT]` = the locked teams and
+  the cgame blacks out the picture ("The %s team is speclocked!"). Read from
+  `powerups[14]` on `legacy`, `etmain` and `nitmod` (index checked in their
+  enums), on `etpub` and `nq` from the cvar `ui_blackout`, the cgame's own
+  copy (OSP block in their `CG_DrawFlashFade`); never on other mods. That
+  copy is only written while it is 0, so there a change from one locked team
+  to both shows only after the lock is lifted; the client resets it on
+  disconnect, so it never carries over to the next server.
+- `limbo`: the followed player is in limbo (`PMF_LIMBO` next to
+  `PMF_FOLLOW`); the picture then shows the teammate he watches, so
+  `following_slot` can differ from the slot the agent asked for.
 
 On a new gamestate:
 
@@ -116,7 +134,7 @@ On disconnect (with a reason when the server supplied one):
 In reply to a `query` command (see below):
 
 ```json
-{"ev":"reply","id":7,"slots_reliable":true,"players":[{"slot":22,"name":"^1Foo","team":1}]}
+{"ev":"reply","id":7,"slots_reliable":true,"players":[{"slot":22,"name":"^1Foo","team":1},{"slot":3,"name":"Bot","team":2,"bot":true}]}
 ```
 
 `id` echoes the value from the request. Each player carries a `slot`
@@ -124,17 +142,29 @@ In reply to a `query` command (see below):
 the argument to `follow`/`follownext`), the raw `name` (colour codes kept,
 JSON-escaped), and `team` (1 = axis, 2 = allies, 3 = spectator). The list
 is capped at `MAX_CLIENTS` entries and omits empty/disconnected slots.
+`"bot":true` (1.7.4) marks a bot: ET 2.60 and its derivatives put the key
+`skill` only into a bot's player configstring (the key is tested, its value
+may be empty). Mods without it (ETPro, N!tmod, ET:Legacy) never mark bots.
 
 The slot is anchored absolutely rather than counted as an offset within the
 block of occupied configstrings — otherwise empty low client slots would
 shift every reported number (a server with its first 4 slots empty reported
-real client 22 as 18, real 16 as 12). Anchoring works by locating the local
-player's own configstring in the block (matching its name against the `name`
-cvar, colour codes stripped, case-insensitive) and deriving the block base
-from the engine's own `clc.clientNum`. If the local player's entry cannot be
-found, the reply falls back to block-relative offsets and sets
-`"slots_reliable":false` so the agent knows the numbers may be shifted;
-otherwise it is `true`.
+real client 22 as 18, real 16 as 12). `WTV_PlayerBase` (shared by the reply,
+kill names and chat names since 1.7.4) anchors in this order:
+
+1. exactly one player configstring carries our name (`name` cvar, colour
+   codes stripped, case-insensitive) -> base = its index - `clc.clientNum`;
+2. every player configstring lies in `CS_PLAYERS`..`CS_PLAYERS + 63`
+   (689..752; every mod in the Wolffiles knowledge base writes player N at
+   689 + N) -> base = `CS_PLAYERS`. This covers ETLTV TV servers (the TV
+   viewer has no player configstring of its own), names the server renamed,
+   and a second client with our name;
+3. otherwise block-relative offsets with `"slots_reliable":false`.
+
+1 and 2 give `"slots_reliable":true`. A name anchor that disagrees with
+`CS_PLAYERS` (an unknown layout, e.g. TC:E) prints
+`wtv: player configstrings start at N ...` once per map. Kill events compute
+the base only when a snapshot holds an obituary (candidate).
 
 All string fields are JSON-escaped (quotes, backslashes, control chars).
 
@@ -211,13 +241,21 @@ Emitted as:
 
 `attacker_slot`/`victim_slot` are the **absolute client numbers** carried
 by the event itself. Names are resolved from the gamestate configstrings
-using the same clc.clientNum-anchored absolute-slot base as query-players
-(raw colour codes, JSON-escaped). `weapon` is a compact `MOD_*`→string
-mapping (enum-name based, so it survives `MOD_*` reordering); `mod` is
-always sent as the authoritative numeric fallback. `teamkill` is left for
-the agent to derive from slots + teams. **Bot flags are not emitted**: the
-player configstring carries no bot marker, so `attacker_bot`/`victim_bot`
-cannot be determined engine-side without fabricating them.
+using the same base as query-players (`WTV_PlayerBase`; raw colour codes,
+JSON-escaped). `mod` is always sent as the authoritative numeric value.
+`weapon` (a short name) only where the mod's enum is verified, matched on
+the exact serverinfo `gamename`: `legacy` (the compiled ET:Legacy enum,
+enum-name based), `etmain` and `etpub` (a literal table of ET 2.60's
+`modNames[]` from `g_combat.c`, which still has ROCKET, SNOOPERSCOPE, CROSS,
+GRABBER and TRIPMINE, plus ETPub's GOOMBA, POISON, FEAR, THROWN_KNIFE,
+REFLECTED_FF after SWITCHTEAM). ETPro, N!tmod, Jaymod, NoQuarter, silEnT and
+TC:E stay numeric.
+
+Since 1.7.4: `"team_kill":true` on a `kill` whose attacker and victim have
+the same `t` in their player configstrings (the server sends a teamkill as
+an ordinary obituary). A team switch kills the player with `MOD_SWITCHTEAM`,
+which the cgame never shows; where the table above names the mod
+(`switchteam`) nothing is sent. Elsewhere it still arrives as a `selfkill`.
 
 De-duplication: an event entity persists across a few snapshots, so a
 per-entity-number "already fired" guard (mirroring cgame's
@@ -252,15 +290,42 @@ starts its replay instance with it. (Before 1.3.0: no `mod`, and `path` was
 
 Every `chat` / `tchat` reliable command the client receives is forwarded
 (since 1.4.0, cap `chat`), so the agent can mirror the in-game chat to the
-web panel and Twitch:
+web panel and Twitch; since 1.7.4 also ETPro's `c` (public), `tc` (team)
+and `bc` (fireteam), which carry the slot in `Argv(1)` (must be a number,
+`Argc >= 3`) and the bare message in `Argv(2)`:
 
 ```json
 {"ev":"chat","team":false,"client":3,"name":"^1Rambo","self":false,
  "text":"^7^1Rambo^7: ^2gg all","svtime":1234567}
 ```
 
-`text` is the whole line as the server sent it (colour codes kept, the
-`0x19` chat escape and newlines removed). `name` is the sender's raw name
+`text` is the line as the server sent it (colour codes kept, control bytes
+such as the `0x19` chat escape and newlines removed), cleaned since 1.7.4:
+
+- `=XX` decoded on gamename `nitmod` (`=` + `[2-9A-F][0-9A-F]`, N!tmod
+  encodes `%`, `=` and bytes >= 127 in every chat) and `etpro` (high digit
+  0-F, CR/LF/NUL become `.`); other mods keep a typed `=3D`;
+- ET:Legacy's `\u{N}` escapes (non-ASCII, `;`, `%`, `"`) decoded with
+  `Q_UnescapeUnicodeInPlace`, like the legacy cgame does;
+- `text` is valid UTF-8: whole UTF-8 sequences are kept (never cut at the
+  length limit), every other byte >= 0x80 is taken as Latin-1 (what 2.60
+  clients type) and converted;
+- `[lof]`, `[lon]` and a leading `^<c>[nol]` removed, and team chat's
+  `(name^7) (location): ` / `(name^7): ` prefix cut, so `text` is the bare
+  message there (the agent keeps `name`).
+
+Optional fields (absent otherwise):
+
+- `"private":true` - a private message (ETPub/silEnT `-> ... (N recipients):`,
+  ETPro `(private to '...')`, N!tmod's header with sender `-2`). The agent
+  must never forward it to Twitch or the public web chat.
+- `"tv":true` - a viewer line of an ETLTV TV server
+  (`^1TV^7: ^7<name>^7: ^2<msg>`): `client` is `-1`, `name` comes from the
+  text and `self` from comparing it with our `name`. Only when the camera's
+  own player info string is missing (true on a TV server) and the sender
+  slot is not a player named `TV`, so a player called `^1TV` stays a player.
+
+`name` is the sender's raw name
 from the configstrings, so the agent can split name and message; `client`
 is `-1` (and `name` empty) for server console messages. `self` is true for
 lines said by this client itself (the agent's own `say`), so the agent does
@@ -322,9 +387,16 @@ If `cl_wtvFallback` is `1` and no agent has been seen for at least 60
 seconds, the director takes over while `cls.state == CA_ACTIVE`:
 
 1. Five seconds after entering the map, send `team s` once.
-2. Every random(`cl_wtvFbMin` .. `cl_wtvFbMax`) seconds, send
-   `follownext` via `CL_AddReliableCommand`.
-3. Reset on any transition out of `CA_ACTIVE`.
+2. Three seconds later the first `follownext` (1.7.4; before, the first
+   came only after the long cadence, 2-5 minutes of free camera).
+3. While floating free (`PM_SPECTATOR` without `PMF_FOLLOW`: nobody
+   followed yet, or the followed player left / went to spectator and the mod
+   dropped the camera to free cam), `follownext` again at most every 5 s
+   (1.7.4). Not in intermission. `follownext` does nothing when nobody can
+   be followed.
+4. Every random(`cl_wtvFbMin` .. `cl_wtvFbMax`) seconds, send
+   `follownext` via `CL_AddReliableCommand` (rotation between players).
+5. Reset on any transition out of `CA_ACTIVE`.
 
 ## Continuous demo recording
 
@@ -348,6 +420,13 @@ The segments run in the background: after `CL_Record` the client clears
 their "RECORDING demo <file>: <n>k" line on the stream. A mod or user
 `record` during a segment only gets "Already recording"; a manual `record`
 without `cl_wtvDemo` behaves as upstream.
+
+A `stoprecord` from outside (a mod with `cg_autoAction & 1` sends it 5 s
+into intermission, without asking who records) closes the running segment.
+Since 1.7.4 `WTV_DemoFrame` notices that the engine stopped recording while
+a WolfTV segment was running, announces the stop (with the current server
+time) and starts the next segment in the same frame; before, nothing was
+recorded until the next roll.
 
 ### Segment naming
 
@@ -405,6 +484,15 @@ filters them on their way to the renderer, for every mod alike:
   `Spectating`, `SHOUTCASTER`, `SCRIPTED CAM`, `Cannot vote as Spectator`, the
   warmup ready hints, the inactivity warning) is dropped alone, so the
   scoreboard's "SPECTATOR" cell does not take the row's name with it.
+- A run is one string (1.7.4): a jump back to the left only continues the run
+  where a segment of it started (the run's start or a gap: the text pass after
+  a 2.60-style shadow pass), and a charset glyph of another size (> 10 %) ends
+  it; the forward neighbour scan also stops at text that starts back inside
+  the line's span or has another charset size. ET 2.60 and ETPro draw the
+  12x18 warmup countdown "(WARMUP) Match begins in: N" at y 120 right after
+  the 8x16 follow line at y 118, and it was dropped together with the line.
+  The icons drawn just *after* the line right above its start are dropped too
+  (ETPro's team flag at 8,102 after "Following" at y 118).
   Everything else (kill feed, chat, votes, compass, HUD) stays. The texts were
   checked in the cgames of ET 2.60b, legacy, ETPub, ETPro, silEnT, N!tmod,
   Jaymod and NoQuarter (Wolffiles ET knowledge base, 2026-12-31).

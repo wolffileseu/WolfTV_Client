@@ -38,6 +38,7 @@
  */
 
 #include "client.h"
+#include "../qcommon/q_unicode.h"
 
 #ifdef _WIN32
 #   ifdef __MINGW32__
@@ -166,6 +167,7 @@ static qboolean wtv_obitFired[MAX_GENTITIES] = { qfalse };
  * lives in the query section but is reused by the snapshot kill path) */
 static void     WTV_DemoStop(void);
 static qboolean WTV_IsPlayerCs(const char *cs);
+static const char *WTV_ServerGame(void);
 
 /* Rolling FPS average from cls.realFrametime */
 #define WTV_FPS_SAMPLES 32
@@ -828,6 +830,53 @@ static int WTV_FollowingSlot(void)
 	return -1;
 }
 
+/**
+ * @brief The teams the mod locks from spectators while the camera floats
+ *        free (1 = axis, 2 = allies), 0 when none or when following. Free
+ *        spectators get ps.powerups[PW_BLACKOUT] = the locked teams, and the
+ *        cgame then blacks out the screen ("The %s team is speclocked!";
+ *        enemy_territory_gpl src/game/g_active.c L1497-1603,
+ *        src/cgame/cg_draw.c L2876-2980). PW_BLACKOUT is 14 in ET 2.60
+ *        (enemy_territory_gpl src/game/bg_public.h L642-751), ET:Legacy (our
+ *        bg_public.h) and N!tmod (nitmod_custom src_2.60/game/bg_public.h
+ *        L748-853; nitmod_powerup_ids.h: the original cgame reads
+ *        powerups[14]). ETPub ("etpub") and NoQuarter ("nq"): the cgame's own
+ *        copy in the cvar "ui_blackout" (OSP block in CG_DrawFlashFade: etpub
+ *        src/cgame/cg_draw.c L3902-3915, noquarter trunk/src/cgame/cg_draw.c
+ *        L3674-3695; gamenames from their g_local.h GAMEVERSION). That copy
+ *        is written only while it is 0, so a change from one locked team to
+ *        both is not seen until the lock is lifted. Every other mod: no
+ *        report (its powerups index or cgame block is not verified).
+ */
+static int WTV_SpecLock(void)
+{
+	const char *game;
+	int        mask;
+
+	if (cls.state != CA_ACTIVE || !cl.snap.valid || clc.demo.playing || (cl.snap.ps.pm_flags & PMF_FOLLOW))
+	{
+		return 0;
+	}
+	game = WTV_ServerGame();
+	if (!Q_stricmp(game, "legacy"))
+	{
+		mask = cl.snap.ps.powerups[PW_BLACKOUT];
+	}
+	else if (!Q_stricmp(game, "etmain") || !Q_stricmp(game, "nitmod"))
+	{
+		mask = cl.snap.ps.powerups[14]; /* PW_BLACKOUT of their enum */
+	}
+	else if (!Q_stricmp(game, "etpub") || !Q_stricmp(game, "nq"))
+	{
+		mask = Cvar_VariableIntegerValue("ui_blackout");
+	}
+	else
+	{
+		mask = 0;
+	}
+	return mask & 3;
+}
+
 static void WTV_BuildStatusLine(char *out, size_t outSize)
 {
 	char server[MAX_STRING_CHARS];
@@ -839,6 +888,20 @@ static void WTV_BuildStatusLine(char *out, size_t outSize)
 	int  fps    = WTV_CurrentFps();
 	int  followSlot = WTV_FollowingSlot();
 	int  percent = 0;
+	int  speclock = WTV_SpecLock();
+	char extra[64];
+
+	/* optional fields: locked teams in free cam, and the followed player
+	 * waiting in limbo (the picture then shows the teammate he watches) */
+	extra[0] = '\0';
+	if (speclock > 0)
+	{
+		Q_strcat(extra, sizeof(extra), va(",\"speclock\":%d", speclock));
+	}
+	if (followSlot >= 0 && (cl.snap.ps.pm_flags & PMF_LIMBO))
+	{
+		Q_strcat(extra, sizeof(extra), ",\"limbo\":true");
+	}
 
 	WTV_CurrentServer(server, sizeof(server));
 	WTV_CurrentMap(map, sizeof(map));
@@ -861,15 +924,15 @@ static void WTV_BuildStatusLine(char *out, size_t outSize)
 		percent = WTV_DownloadPercent();
 		Com_sprintf(out, outSize,
 		            "{\"ev\":\"status\",\"state\":\"%s\",\"server\":\"%s\",\"map\":\"%s\","
-		            "\"following\":\"%s\",\"following_slot\":%d,\"fps\":%d,\"percent\":%d,\"file\":\"%s\"}",
-		            wtv_stateNames[st], serverEsc, mapEsc, followEsc, followSlot, fps, percent, fileEsc);
+		            "\"following\":\"%s\",\"following_slot\":%d,\"fps\":%d,\"percent\":%d,\"file\":\"%s\"%s}",
+		            wtv_stateNames[st], serverEsc, mapEsc, followEsc, followSlot, fps, percent, fileEsc, extra);
 	}
 	else
 	{
 		Com_sprintf(out, outSize,
 		            "{\"ev\":\"status\",\"state\":\"%s\",\"server\":\"%s\",\"map\":\"%s\","
-		            "\"following\":\"%s\",\"following_slot\":%d,\"fps\":%d,\"percent\":%d}",
-		            wtv_stateNames[st], serverEsc, mapEsc, followEsc, followSlot, fps, percent);
+		            "\"following\":\"%s\",\"following_slot\":%d,\"fps\":%d,\"percent\":%d%s}",
+		            wtv_stateNames[st], serverEsc, mapEsc, followEsc, followSlot, fps, percent, extra);
 	}
 }
 
@@ -931,6 +994,13 @@ void CL_WtvControl_OnDisconnect(const char *reason)
 
 	wtv_following[0] = '\0';
 
+	/* the OSP cgames never clear their blackout copy on a server change, and
+	 * the next mod's cgame may not have the block at all (WTV_SpecLock) */
+	if (Cvar_VariableIntegerValue("ui_blackout"))
+	{
+		Cvar_Set("ui_blackout", "0");
+	}
+
 	/* Stop any active segment cleanly (independent of an agent being present). */
 	if (wtv_demoRecording)
 	{
@@ -974,41 +1044,38 @@ static qboolean WTV_IsPlayerCs(const char *cs)
 	return (qboolean)(cs[0] == 'n' && cs[1] == '\\' && strstr(cs, "\\t\\") != NULL);
 }
 
+static char wtv_baseNoteMap[MAX_QPATH]; /* map the base note below was printed for */
+
 /**
- * @brief Answer a {"cmd":"query","what":"players"} by scanning the gamestate
- *        configstrings for player info strings and emitting a single reply
- *        line: {"ev":"reply","id":<id>,"slots_reliable":<bool>,
- *        "players":[{"slot":..,"name":..,"team":..},..]}.
+ * @brief The configstring index of client 0's player info string, so that
+ *        csIndex = base + clientNum (absolute client numbers). Used by the
+ *        players reply and by the kill and chat names. Anchors, in order:
  *
- * The reported "slot" must be the ABSOLUTE client number, not the offset
- * within the block of occupied configstrings. Those two only agree when no low
- * client slots are empty; when the first N slots are unoccupied, a naive
- * block-relative offset shifts every reported slot down by N (observed live:
- * real client 22 reported as 18, real 16 as 12, with the first 4 slots empty).
+ *  1. our own entry, found by name: exactly ONE player info string whose
+ *     "n" value (colour codes stripped, case insensitive) equals the local
+ *     "name" cvar -> base = its index - clc.clientNum, reliable;
+ *  2. every player info string lies in [CS_PLAYERS, CS_PLAYERS + MAX_CLIENTS)
+ *     -> base = CS_PLAYERS (689), reliable. Every mod in the Wolffiles
+ *     knowledge base writes player N at 689 + N: ETPro 3.2.6, N!tmod 2.3.5
+ *     and silEnT 0.9.0 call trap_SetConfigstring(clientNum + 0x2b1), NQ,
+ *     Jaymod and ET:Legacy define CS_PLAYERS = CS_CHARACTERS + MAX_CHARACTERS.
+ *     This covers ETLTV TV servers (tvgame never writes the viewer's own
+ *     player info string: etlegacy src/tvgame/tvg_client.c L726-815), names
+ *     the server renamed or censored, and a second client with our name;
+ *  3. otherwise the first occupied player info string (block-relative
+ *     numbering), not reliable.
  *
- * To number absolutely we anchor to a known reference - our own client number,
- * which the engine carries in clc.clientNum. We locate our own player
- * configstring within the block by matching its "n\" name value against the
- * local "name" cvar (colour codes stripped, case insensitive), then
- *   base = ownConfigstringIndex - clc.clientNum
- * so every reported slot = csIndex - base yields the true client number.
- *
- * If our own entry cannot be located (e.g. name mismatch) we fall back to the
- * old block-relative numbering and set "slots_reliable":false so the agent
- * knows the slot numbers may be shifted. The team is the integer t\ value
- * (1 = axis, 2 = allies, 3 = spectator). Empty strings are skipped and the
- * result is capped at MAX_CLIENTS entries.
+ * A name anchor that disagrees with CS_PLAYERS (a mod with another layout,
+ * e.g. TC:E, which the knowledge base does not have) is printed once per map.
+ * Returns -1 when no player block is present.
  */
-static void WTV_SendPlayers(int id)
+static int WTV_PlayerBase(qboolean *reliable)
 {
-	char     reply[WTV_SEND_BUF];
 	int      i;
 	int      blockStart = -1;
 	int      ownIndex   = -1;
-	int      base;
-	int      count = 0;
-	int      len;
-	qboolean reliable;
+	int      matches    = 0;
+	qboolean inRange    = qtrue;
 	char     myName[256];
 
 	/* our own name (colour codes stripped) is how we recognise our own
@@ -1016,7 +1083,6 @@ static void WTV_SendPlayers(int id)
 	Q_strncpyz(myName, Cvar_VariableString("name"), sizeof(myName));
 	Q_CleanStr(myName);
 
-	/* pass 1: find the player block and our own entry within it */
 	for (i = 0; i < MAX_CONFIGSTRINGS; i++)
 	{
 		const char *cs = cl.gameState.stringData + cl.gameState.stringOffsets[i];
@@ -1025,15 +1091,19 @@ static void WTV_SendPlayers(int id)
 		{
 			continue;
 		}
+		if (i < CS_PLAYERS || i >= CS_PLAYERS + MAX_CLIENTS)
+		{
+			inRange = qfalse;
+		}
 		if (blockStart < 0)
 		{
 			blockStart = i;
 		}
 		if (i - blockStart >= MAX_CLIENTS)
 		{
-			break; /* moved past the player block */
+			continue; /* past the player block: only the range check */
 		}
-		if (ownIndex < 0 && myName[0])
+		if (myName[0])
 		{
 			char cname[256];
 
@@ -1042,20 +1112,71 @@ static void WTV_SendPlayers(int id)
 			if (!Q_stricmp(cname, myName))
 			{
 				ownIndex = i;
+				matches++;
 			}
 		}
 	}
 
-	if (ownIndex >= 0)
+	*reliable = qfalse;
+	if (blockStart < 0)
 	{
-		base     = ownIndex - clc.clientNum; /* absolute: slot = csIndex - base = client number */
-		reliable = qtrue;
+		return -1;
 	}
-	else
+	if (matches == 1)
 	{
-		base     = blockStart;               /* fall back to block-relative offsets */
-		reliable = qfalse;
+		int  base = ownIndex - clc.clientNum;
+		char map[MAX_QPATH];
+
+		WTV_CurrentMap(map, sizeof(map));
+		if (base != CS_PLAYERS && Q_stricmp(map, wtv_baseNoteMap))
+		{
+			Q_strncpyz(wtv_baseNoteMap, map, sizeof(wtv_baseNoteMap));
+			Com_Printf("wtv: player configstrings start at %d on this server (found by our name), not at %d\n",
+			           base, CS_PLAYERS);
+		}
+		*reliable = qtrue;
+		return base;
 	}
+	if (inRange)
+	{
+		*reliable = qtrue;
+		return CS_PLAYERS;
+	}
+	return blockStart; /* fall back to block-relative offsets */
+}
+
+/**
+ * @brief Answer a {"cmd":"query","what":"players"} by scanning the gamestate
+ *        configstrings for player info strings and emitting a single reply
+ *        line: {"ev":"reply","id":<id>,"slots_reliable":<bool>,
+ *        "players":[{"slot":..,"name":..,"team":..[,"bot":true]},..]}.
+ *
+ * The reported "slot" must be the ABSOLUTE client number, not the offset
+ * within the block of occupied configstrings. Those two only agree when no low
+ * client slots are empty; when the first N slots are unoccupied, a naive
+ * block-relative offset shifts every reported slot down by N (observed live:
+ * real client 22 reported as 18, real 16 as 12, with the first 4 slots empty).
+ * WTV_PlayerBase gives the base; when it has to fall back to block-relative
+ * numbering, "slots_reliable":false tells the agent the slots may be shifted.
+ * The team is the integer t\ value (1 = axis, 2 = allies, 3 = spectator).
+ * "bot":true marks a bot: ET 2.60 and its derivatives write the key "skill"
+ * only into a bot's player info string (enemy_territory_gpl
+ * src/game/g_client.c L1379-1476, SVF_BOT branch); its value can be empty,
+ * so the key is tested, not the value. Mods without it (ETPro, N!tmod,
+ * ET:Legacy) never report bots. Empty strings are skipped and the result is
+ * capped at MAX_CLIENTS entries.
+ */
+static void WTV_SendPlayers(int id)
+{
+	char     reply[WTV_SEND_BUF];
+	int      i;
+	int      blockStart = -1;
+	int      base;
+	int      count = 0;
+	int      len;
+	qboolean reliable;
+
+	base = WTV_PlayerBase(&reliable);
 
 	Com_sprintf(reply, sizeof(reply),
 	            "{\"ev\":\"reply\",\"id\":%d,\"slots_reliable\":%s,\"players\":[",
@@ -1093,8 +1214,9 @@ static void WTV_SendPlayers(int id)
 		nameEsc[0] = '\0';
 		WTV_JsonEscape(nameEsc, sizeof(nameEsc), name);
 
-		Com_sprintf(entry, sizeof(entry), "%s{\"slot\":%d,\"name\":\"%s\",\"team\":%d}",
-		            count ? "," : "", slot, nameEsc, team);
+		Com_sprintf(entry, sizeof(entry), "%s{\"slot\":%d,\"name\":\"%s\",\"team\":%d%s}",
+		            count ? "," : "", slot, nameEsc, team,
+		            strstr(cs, "\\skill\\") ? ",\"bot\":true" : "");
 
 		if (len + (int)strlen(entry) + 2 >= (int)sizeof(reply))
 		{
@@ -1354,51 +1476,295 @@ static void WTV_ClassifyNotify(const char *raw)
 }
 
 static int WTV_PlayerCsBase(void);
+static const char *WTV_PlayerCs(int clientNum, int base);
 static void WTV_ResolveClientName(int clientNum, int base, char *out, size_t outSize);
 
 /**
- * @brief Forward one chat line ("chat" / "tchat" reliable command) to the
- *        agent: {"ev":"chat","team":<bool>,"client":<slot|-1>,"name":"..",
- *        "self":<bool>,"text":".."}. text is the server's whole line
- *        ("^7name^7: ^2message", colour codes kept, the 0x19 chat escape
- *        removed); name is the sender's raw name from the configstrings so
- *        the agent can split name and message. client -1 = server console.
- *        self marks lines said by this client (the agent's own "say"), so
- *        they are not echoed back. Never during demo playback: a replay
- *        instance must not re-announce old chat.
+ * @brief Value of an uppercase hex digit, -1 for anything else.
  */
-static void WTV_EmitChat(qboolean team)
+static int WTV_HexDigit(char c)
 {
-	char       raw[MAX_SAY_TEXT + 64];
+	if (c >= '0' && c <= '9')
+	{
+		return c - '0';
+	}
+	if (c >= 'A' && c <= 'F')
+	{
+		return c - 'A' + 10;
+	}
+	return -1;
+}
+
+/**
+ * @brief Decode the "=XX" chat text encoding in place. N!tmod sends every
+ *        chat/tchat text through it ('%', '=' and bytes >= 127 become "=XY";
+ *        nitmod_custom src_2.60/game/nitmod_protocol.c NITMOD_EncodeText /
+ *        NITMOD_DecodeText, cgame unescape_string: '=' + [2-9A-F][0-9A-F]),
+ *        ETPro its c/tc text and private messages ("=%.02X", decoded by the
+ *        cgame's FUN_000307f0 in re_etpro_326, which also takes 0/1 as the
+ *        high digit and shows CR/LF/NUL as '.'). minHi is the lowest high
+ *        digit taken (2 for N!tmod, 0 for ETPro).
+ */
+static void WTV_DecodeEqHex(char *s, int minHi)
+{
+	char *out = s;
+
+	while (*s)
+	{
+		int hi = (s[0] == '=') ? WTV_HexDigit(s[1]) : -1;
+		int lo = (hi >= minHi) ? WTV_HexDigit(s[2]) : -1;
+
+		if (hi >= minHi && lo >= 0)
+		{
+			char c = (char)((hi << 4) | lo);
+
+			*out++ = (c == '\0' || c == '\n' || c == '\r') ? '.' : c;
+			s     += 3;
+			continue;
+		}
+		*out++ = *s++;
+	}
+	*out = '\0';
+}
+
+/**
+ * @brief Length of the well-formed multi-byte UTF-8 sequence at s (2..4,
+ *        no overlongs or surrogates), 0 when s does not start one.
+ */
+static int WTV_Utf8SeqLen(const char *s)
+{
+	const unsigned char *u = (const unsigned char *)s;
+	int                 n, k;
+	unsigned char       lo = 0x80, hi = 0xBF;
+
+	if (u[0] >= 0xC2 && u[0] <= 0xDF)
+	{
+		n = 2;
+	}
+	else if (u[0] >= 0xE0 && u[0] <= 0xEF)
+	{
+		n = 3;
+		lo = (u[0] == 0xE0) ? 0xA0 : 0x80;
+		hi = (u[0] == 0xED) ? 0x9F : 0xBF;
+	}
+	else if (u[0] >= 0xF0 && u[0] <= 0xF4)
+	{
+		n = 4;
+		lo = (u[0] == 0xF0) ? 0x90 : 0x80;
+		hi = (u[0] == 0xF4) ? 0x8F : 0xBF;
+	}
+	else
+	{
+		return 0;
+	}
+	if (u[1] < lo || u[1] > hi)
+	{
+		return 0;
+	}
+	for (k = 2; k < n; k++)
+	{
+		if ((u[k] & 0xC0) != 0x80)
+		{
+			return 0;
+		}
+	}
+	return n;
+}
+
+/**
+ * @brief Whether a whole argument is a non-negative decimal number.
+ */
+static qboolean WTV_IsNumber(const char *s)
+{
+	if (!*s)
+	{
+		return qfalse;
+	}
+	for (; *s; s++)
+	{
+		if (*s < '0' || *s > '9')
+		{
+			return qfalse;
+		}
+	}
+	return qtrue;
+}
+
+/**
+ * @brief Whether a chat line with the "^1TV^7: " prefix really comes from an
+ *        ETLTV TV server. A player may call himself "^1TV", so the sender
+ *        slot must not be a player of that name, and the camera's own player
+ *        info string must be missing (tvgame never writes the viewer's own
+ *        one: etlegacy src/tvgame/tvg_client.c L726-815; any player info
+ *        string with our name counts, whatever the mod's layout).
+ */
+static qboolean WTV_IsTvLine(int clientNum)
+{
+	char mine[256];
+	char his[256];
+	int  i;
+
+	if (clientNum >= 0)
+	{
+		const char *cs = WTV_PlayerCs(clientNum, WTV_PlayerCsBase());
+
+		Q_strncpyz(his, cs[0] ? Info_ValueForKey(cs, "n") : "", sizeof(his));
+		Q_CleanStr(his);
+		if (!Q_stricmp(his, "TV"))
+		{
+			return qfalse;
+		}
+	}
+	Q_strncpyz(mine, Cvar_VariableString("name"), sizeof(mine));
+	Q_CleanStr(mine);
+	if (!mine[0])
+	{
+		return qtrue;
+	}
+	for (i = 0; i < MAX_CONFIGSTRINGS; i++)
+	{
+		const char *cs = cl.gameState.stringData + cl.gameState.stringOffsets[i];
+
+		if (!cs[0] || !WTV_IsPlayerCs(cs))
+		{
+			continue;
+		}
+		Q_strncpyz(his, Info_ValueForKey(cs, "n"), sizeof(his));
+		Q_CleanStr(his);
+		if (!Q_stricmp(his, mine))
+		{
+			return qfalse;
+		}
+	}
+	return qtrue;
+}
+
+/**
+ * @brief Forward one chat line to the agent: {"ev":"chat","team":<bool>,
+ *        "client":<slot|-1>,"name":"..","self":<bool>,"text":"..",
+ *        ["private":true,]["tv":true,]"svtime":..}. text is the line as the
+ *        mod sent it ("^7name^7: ^2message", colour codes kept), name is the
+ *        sender's raw name from the configstrings so the agent can split name
+ *        and message. client -1 = server console. self marks lines said by
+ *        this client (the agent's own "say"), so they are not echoed back.
+ *        Never during demo playback: a replay instance must not re-announce
+ *        old chat.
+ *
+ * textArg/slotArg: chat/tchat carry the text in Argv(1) and the sender in
+ * Argv(2); ETPro's c/tc/bc carry the slot first and the bare message second
+ * (re_etpro_326 qagame/G_Say.c: "%s %d \"%s\"" and "%s %d \"%s\" %d %d %d").
+ *
+ * Mod text is cleaned first: N!tmod's and ETPro's "=XX" encoding (gamename
+ * "nitmod": nitmod_custom src_2.60/game/g_local.h GAMEVERSION; "etpro":
+ * re_etpro_326 qagame/G_RegisterCvars.c), ET:Legacy's "\u{N}" escapes for
+ * non-ASCII and ';' '%' '"' (CG_MessageSend_f / Console_Key; the legacy
+ * cgame unescapes chat the same way), then control bytes are dropped.
+ * Localisation markers ("[lof]", "[lon]", legacy's leading "^<c>[nol]") are
+ * removed, and a team line's "(name^7) (location): " prefix is cut to the
+ * bare message (the name rides in "name").
+ *
+ * "private":true marks a private message (ETPub/silEnT "<from> -> <to>:
+ * (<n> recipients): <msg>", etpub src/game/g_cmds.c L321-429; ETPro
+ * "(private to '<pattern>')", re_etpro_326 qagame/FUN_0001df10.c; N!tmod's
+ * header line with sender -2, nitmod_custom src_2.60/game/g_cmds.c
+ * L4390-4450): the agent must never show it. "tv":true marks a viewer of an
+ * ETLTV TV server: "^1TV^7: ^7<name>^7: ^2<msg>" with the TV server's own
+ * client index (etlegacy src/tvgame/tvg_cmds.c L844-953, TVG_SayTo/TVG_Say),
+ * so client is -1, the name comes from the text and self from our name;
+ * only when WTV_IsTvLine agrees (not a player named "^1TV").
+ */
+static void WTV_EmitChat(qboolean team, int textArg, int slotArg)
+{
+	char       raw[MAX_STRING_CHARS];
 	char       text[MAX_SAY_TEXT + 64];
+	char       clean[MAX_SAY_TEXT + 64];
 	char       name[MAX_NAME_LENGTH + 8];
 	char       escText[(MAX_SAY_TEXT + 64) * 2];
 	char       escName[(MAX_NAME_LENGTH + 8) * 6];
 	char       line[1024];
 	const char *a2;
+	const char *game = WTV_ServerGame();
 	int        clientNum = -1;
 	int        i, j;
+	qboolean   priv = qfalse;
+	qboolean   tv   = qfalse;
+	qboolean   self = qfalse;
 
 	if (clc.demo.playing)
 	{
 		return;
 	}
-	Q_strncpyz(raw, Cmd_Argv(1), sizeof(raw));
-	for (i = 0, j = 0; raw[i] && j < (int)sizeof(text) - 1; i++)
+	Q_strncpyz(raw, Cmd_Argv(textArg), sizeof(raw));
+	if (!Q_stricmp(game, "nitmod"))
 	{
-		if (raw[i] == 0x19 || raw[i] == '\n' || raw[i] == '\r')
+		WTV_DecodeEqHex(raw, 2);
+	}
+	else if (!Q_stricmp(game, "etpro"))
+	{
+		WTV_DecodeEqHex(raw, 0);
+	}
+	if (strstr(raw, "\\u{"))
+	{
+		Q_UnescapeUnicodeInPlace(raw, sizeof(raw));
+	}
+	/* control bytes dropped; the result is valid UTF-8 for the agent's JSON:
+	 * a whole UTF-8 sequence is kept (never cut at the end of the buffer),
+	 * any other byte >= 0x80 is Latin-1 (what 2.60 clients type, e.g. an
+	 * N!tmod/ETPro "=E4") and becomes its 2-byte UTF-8 form */
+	for (i = 0, j = 0; raw[i]; )
+	{
+		unsigned char c = (unsigned char)raw[i];
+		int           w = WTV_Utf8SeqLen(raw + i);
+
+		if (c < 0x20) /* 0x19 chat escape, CR/LF, ... */
 		{
+			i++;
 			continue;
 		}
-		text[j++] = raw[i];
+		if (w > 1)
+		{
+			if (j + w > (int)sizeof(text) - 1)
+			{
+				break;
+			}
+			Com_Memcpy(text + j, raw + i, w);
+			j += w;
+			i += w;
+			continue;
+		}
+		if (c >= 0x80)
+		{
+			if (j + 2 > (int)sizeof(text) - 1)
+			{
+				break;
+			}
+			text[j++] = (char)(0xC0 | (c >> 6));
+			text[j++] = (char)(0x80 | (c & 0x3F));
+			i++;
+			continue;
+		}
+		if (j + 1 > (int)sizeof(text) - 1)
+		{
+			break;
+		}
+		text[j++] = raw[i++];
 	}
 	text[j] = '\0';
+
+	/* localisation markers the cgame removes when it shows the line */
+	if (text[0] == Q_COLOR_ESCAPE && text[1] && !Q_strncmp(text + 2, "[nol]", 5))
+	{
+		memmove(text, text + 7, strlen(text + 7) + 1);
+	}
+	WTV_StripToken(text, "[lof]");
+	WTV_StripToken(text, "[lon]");
 	if (!text[0])
 	{
 		return;
 	}
-	a2 = Cmd_Argv(2);
-	if (a2[0] >= '0' && a2[0] <= '9')
+
+	a2 = Cmd_Argv(slotArg);
+	if (WTV_IsNumber(a2))
 	{
 		clientNum = Q_atoi(a2);
 		if (clientNum < 0 || clientNum >= MAX_CLIENTS)
@@ -1406,19 +1772,77 @@ static void WTV_EmitChat(qboolean team)
 			clientNum = -1;
 		}
 	}
+	else if (!strcmp(a2, "-2") && !Q_stricmp(game, "nitmod"))
+	{
+		priv = qtrue; /* N!tmod private message header */
+	}
+
+	Q_strncpyz(clean, text, sizeof(clean));
+	Q_CleanStr(clean);
+	if ((strstr(clean, " -> ") && strstr(clean, "recipients):")) || strstr(clean, "(private to '"))
+	{
+		priv = qtrue;
+	}
+
 	name[0] = '\0';
-	if (clientNum >= 0)
+	if (!Q_strncmp(text, "^1TV^7: ", 8) && WTV_IsTvLine(clientNum))
+	{
+		const char *p = text + 8;
+		const char *e;
+		char       mine[MAX_NAME_LENGTH + 8];
+		char       his[MAX_NAME_LENGTH + 8];
+
+		tv        = qtrue;
+		clientNum = -1;
+		if (!Q_strncmp(p, "^7", 2))
+		{
+			p += 2;
+		}
+		e = strstr(p, "^7: ");
+		if (e && e - p < (int)sizeof(name))
+		{
+			Q_strncpyz(name, p, (int)(e - p) + 1);
+		}
+		Q_strncpyz(his, name, sizeof(his));
+		Q_CleanStr(his);
+		Q_strncpyz(mine, Cvar_VariableString("name"), sizeof(mine));
+		Q_CleanStr(mine);
+		self = (qboolean)(his[0] && !Q_stricmp(his, mine));
+	}
+	else if (clientNum >= 0)
 	{
 		WTV_ResolveClientName(clientNum, WTV_PlayerCsBase(), name, sizeof(name));
+		self = (qboolean)(clientNum == clc.clientNum);
 	}
+
+	/* team chat: "(name^7) (location): msg" or "(name^7): msg" -> msg */
+	if (name[0] && !tv && text[0] == '(')
+	{
+		size_t nl = strlen(name);
+
+		if (!Q_strncmp(text + 1, name, nl) && !Q_strncmp(text + 1 + nl, "^7)", 3))
+		{
+			const char *p = text + 1 + nl + 3;
+
+			if (!Q_strncmp(p, " (", 2))
+			{
+				p = strstr(p + 2, "): ");
+				p = p ? p + 1 : NULL;
+			}
+			if (p && !Q_strncmp(p, ": ", 2) && p[2])
+			{
+				memmove(text, p + 2, strlen(p + 2) + 1);
+			}
+		}
+	}
+
 	escText[0] = escName[0] = '\0';
 	WTV_JsonEscape(escText, sizeof(escText), text);
 	WTV_JsonEscape(escName, sizeof(escName), name);
 	Com_sprintf(line, sizeof(line),
-	            "{\"ev\":\"chat\",\"team\":%s,\"client\":%d,\"name\":\"%s\",\"self\":%s,\"text\":\"%s\",\"svtime\":%d}",
-	            team ? "true" : "false", clientNum, escName,
-	            (clientNum >= 0 && clientNum == clc.clientNum) ? "true" : "false",
-	            escText, WTV_ServerTime());
+	            "{\"ev\":\"chat\",\"team\":%s,\"client\":%d,\"name\":\"%s\",\"self\":%s,\"text\":\"%s\"%s%s,\"svtime\":%d}",
+	            team ? "true" : "false", clientNum, escName, self ? "true" : "false",
+	            escText, priv ? ",\"private\":true" : "", tv ? ",\"tv\":true" : "", WTV_ServerTime());
 	WTV_QueueLine(line);
 }
 
@@ -1449,7 +1873,16 @@ void CL_WtvControl_ServerCommand(void)
 	}
 	else if (!Q_stricmp(verb, "chat") || !Q_stricmp(verb, "tchat"))
 	{
-		WTV_EmitChat(!Q_stricmp(verb, "tchat"));
+		WTV_EmitChat(!Q_stricmp(verb, "tchat"), 1, 2);
+	}
+	else if ((!Q_stricmp(verb, "c") || !Q_stricmp(verb, "tc") || !Q_stricmp(verb, "bc"))
+	         && Cmd_Argc() >= 3 && WTV_IsNumber(Cmd_Argv(1)))
+	{
+		/* ETPro player chat: c = public, tc = team, bc = fireteam (the verbs
+		 * hash to ETPRO_CHAT_HASH / ETPRO_TCHAT_HASH in etlegacy
+		 * src/tvgame/tvg_cmds.c L1497-1605); the numeric slot guards against
+		 * other mods' commands of the same name */
+		WTV_EmitChat(Q_stricmp(verb, "c") != 0, 2, 1);
 	}
 }
 
@@ -1554,56 +1987,155 @@ static const char *WTV_ModName(int mod)
 	}
 }
 
+/*
+ * meansOfDeath_t of ET 2.60 as a name table, literally from its modNames[]
+ * (enemy_territory_gpl src/game/g_combat.c L262-357, the same order as
+ * bg_public.h L1389-1490). It is NOT the ET:Legacy enum: legacy dropped
+ * ROCKET, SNOOPERSCOPE, CROSS, GRABBER and TRIPMINE, so the numbers differ
+ * from 5 on. Used for gamename "etmain" (enemy_territory_gpl
+ * src/game/g_local.h GAMEVERSION) and "etpub" (etpub src/game/g_local.h),
+ * whose enum is the same plus the tail below (etpub src/game/bg_public.h
+ * L1494-1650). Other mods (ETPro, N!tmod, Jaymod, NoQuarter, silEnT, TC:E)
+ * keep the numeric "mod" only.
+ */
+static const char *const wtv_modNames260[] =
+{
+	NULL,                 /* MOD_UNKNOWN */
+	"mg",                 /* MOD_MACHINEGUN */
+	"browning",
+	"mg42",
+	"grenade",
+	"rocket",
+	"knife",
+	"luger",
+	"colt",
+	"mp40",
+	"thompson",           /* 10 */
+	"sten",
+	"garand",
+	"snooperscope",
+	"luger_silenced",     /* MOD_SILENCER */
+	"fg42",
+	"fg42_scope",
+	"panzerfaust",
+	"grenade",            /* MOD_GRENADE_LAUNCHER */
+	"flamethrower",
+	"grenade",            /* 20 MOD_GRENADE_PINEAPPLE */
+	"cross",
+	"mapmortar",
+	"mapmortar_splash",
+	"kicked",
+	"grabber",
+	"dynamite",
+	"airstrike",
+	"syringe",
+	"ammo",
+	"artillery",          /* 30 MOD_ARTY */
+	"water",
+	"slime",
+	"lava",
+	"crush",
+	"telefrag",
+	"falling",
+	"suicide",
+	"target_laser",
+	"trigger_hurt",
+	"explosive",          /* 40 */
+	"carbine",
+	"kar98",
+	"gpg40",
+	"m7",
+	"landmine",
+	"satchel",
+	"tripmine",
+	"smokebomb",
+	"mobile_mg42",
+	"colt_silenced",      /* 50 */
+	"garand_scope",
+	"crush_construction",
+	"crush_construction", /* MOD_CRUSH_CONSTRUCTIONDEATH */
+	"crush_construction", /* MOD_CRUSH_CONSTRUCTIONDEATH_NOATTACKER */
+	"k43",
+	"k43_scope",
+	"mortar",
+	"akimbo_colt",
+	"akimbo_luger",
+	"akimbo_colt_silenced",  /* 60 */
+	"akimbo_luger_silenced",
+	"smokegrenade",
+	"swap_places",
+	"switchteam"          /* 64 MOD_SWITCHTEAM */
+};
+
+/* ETPub's additions after MOD_SWITCHTEAM (etpub src/game/bg_public.h L1596-1650) */
+static const char *const wtv_modNamesEtpub[] =
+{
+	"goomba",             /* 65 */
+	"poison",
+	"fear",
+	"thrown_knife",
+	"reflected_ff"
+};
+
 /**
- * @brief Compute the base offset so that a client's info configstring index is
- *        (base + clientNum), anchored to clc.clientNum via the local player's
- *        own configstring - the same absolute-slot logic as query-players.
- *        Returns -1 if no player block is present.
+ * @brief Weapon/cause name of an obituary's meansOfDeath on this server's
+ *        mod, NULL when the mod's enum is not verified (numeric "mod" only).
+ */
+static const char *WTV_KillWeapon(int mod)
+{
+	const char *game = WTV_ServerGame();
+	int        n260  = (int)ARRAY_LEN(wtv_modNames260);
+
+	if (!Q_stricmp(game, "legacy"))
+	{
+		return (WTV_ObituaryType() == ET_EVENTS + EV_OBITUARY) ? WTV_ModName(mod) : NULL;
+	}
+	if (mod < 0)
+	{
+		return NULL;
+	}
+	if (!Q_stricmp(game, "etmain") || !Q_stricmp(game, "etpub"))
+	{
+		if (mod < n260)
+		{
+			return wtv_modNames260[mod];
+		}
+		if (!Q_stricmp(game, "etpub") && mod - n260 < (int)ARRAY_LEN(wtv_modNamesEtpub))
+		{
+			return wtv_modNamesEtpub[mod - n260];
+		}
+	}
+	return NULL;
+}
+
+/**
+ * @brief WTV_PlayerBase without the reliability flag: csIndex = base +
+ *        clientNum, -1 if no player block is present.
  */
 static int WTV_PlayerCsBase(void)
 {
-	int  i;
-	int  blockStart = -1;
-	int  ownIndex   = -1;
-	char myName[256];
+	qboolean reliable;
 
-	Q_strncpyz(myName, Cvar_VariableString("name"), sizeof(myName));
-	Q_CleanStr(myName);
+	return WTV_PlayerBase(&reliable);
+}
 
-	for (i = 0; i < MAX_CONFIGSTRINGS; i++)
+/**
+ * @brief A client's player info string from the gamestate ("" on a miss).
+ */
+static const char *WTV_PlayerCs(int clientNum, int base)
+{
+	int idx;
+
+	if (clientNum < 0 || clientNum >= MAX_CLIENTS || base < 0)
 	{
-		const char *cs = cl.gameState.stringData + cl.gameState.stringOffsets[i];
-
-		if (!cs[0] || !WTV_IsPlayerCs(cs))
-		{
-			continue;
-		}
-		if (blockStart < 0)
-		{
-			blockStart = i;
-		}
-		if (i - blockStart >= MAX_CLIENTS)
-		{
-			break;
-		}
-		if (ownIndex < 0 && myName[0])
-		{
-			char cname[256];
-
-			Q_strncpyz(cname, Info_ValueForKey(cs, "n"), sizeof(cname));
-			Q_CleanStr(cname);
-			if (!Q_stricmp(cname, myName))
-			{
-				ownIndex = i;
-			}
-		}
+		return "";
 	}
-
-	if (ownIndex >= 0)
+	idx = base + clientNum;
+	if (idx < 0 || idx >= MAX_CONFIGSTRINGS)
 	{
-		return ownIndex - clc.clientNum; /* absolute: csIndex = base + clientNum */
+		return "";
 	}
-	return blockStart; /* fall back to block-relative */
+	return cl.gameState.stringData + cl.gameState.stringOffsets[idx];
 }
 
 /**
@@ -1612,20 +2144,9 @@ static int WTV_PlayerCsBase(void)
  */
 static void WTV_ResolveClientName(int clientNum, int base, char *out, size_t outSize)
 {
-	int         idx;
-	const char *cs;
+	const char *cs = WTV_PlayerCs(clientNum, base);
 
 	out[0] = '\0';
-	if (clientNum < 0 || clientNum >= MAX_CLIENTS || base < 0)
-	{
-		return;
-	}
-	idx = base + clientNum;
-	if (idx < 0 || idx >= MAX_CONFIGSTRINGS)
-	{
-		return;
-	}
-	cs = cl.gameState.stringData + cl.gameState.stringOffsets[idx];
 	if (!cs[0])
 	{
 		return;
@@ -1635,6 +2156,12 @@ static void WTV_ResolveClientName(int clientNum, int base, char *out, size_t out
 
 /**
  * @brief Emit a single kill/selfkill action for one obituary event.
+ *        "team_kill":true when both are players of the same team (the server
+ *        sends a teamkill as an ordinary obituary; only the cgame compares
+ *        teams, enemy_territory_gpl src/cgame/cg_event.c L383-400). A team
+ *        switch kills the player with MOD_SWITCHTEAM, which the cgame never
+ *        shows (cg_event.c L157-170: "case MOD_SWITCHTEAM: return;"); where
+ *        the mod's table names it, nothing is sent.
  */
 static void WTV_EmitKill(int victim, int attacker, int mod, int base)
 {
@@ -1643,10 +2170,16 @@ static void WTV_EmitKill(int victim, int attacker, int mod, int base)
 	char        aName[MAX_NAME_LENGTH];
 	char        vEsc[MAX_NAME_LENGTH * 2 + 4];
 	char        aEsc[MAX_NAME_LENGTH * 2 + 4];
-	const char *weap = (WTV_ObituaryType() == ET_EVENTS + EV_OBITUARY && !Q_stricmp(WTV_ServerGame(), "legacy")) ? WTV_ModName(mod) : NULL;
+	const char *weap = WTV_KillWeapon(mod);
 	int         svt  = WTV_ServerTime();
 	qboolean    world = (qboolean)(attacker < 0 || attacker >= MAX_CLIENTS || attacker == ENTITYNUM_WORLD);
 	qboolean    self  = (qboolean)(!world && attacker == victim);
+
+	if (weap && !strcmp(weap, "switchteam"))
+	{
+		Com_DPrintf("wtv kill: %d switched teams (not sent)\n", victim);
+		return;
+	}
 
 	WTV_ResolveClientName(victim, base, vName, sizeof(vName));
 	vEsc[0] = '\0';
@@ -1662,6 +2195,9 @@ static void WTV_EmitKill(int victim, int attacker, int mod, int base)
 	}
 	else
 	{
+		char vTeam[8];
+		char aTeam[8];
+
 		WTV_ResolveClientName(attacker, base, aName, sizeof(aName));
 		aEsc[0] = '\0';
 		WTV_JsonEscape(aEsc, sizeof(aEsc), aName);
@@ -1670,6 +2206,17 @@ static void WTV_EmitKill(int victim, int attacker, int mod, int base)
 		            "\"attacker\":\"%s\",\"attacker_slot\":%d,"
 		            "\"victim\":\"%s\",\"victim_slot\":%d,\"mod\":%d",
 		            svt, aEsc, attacker, vEsc, victim, mod);
+
+		vTeam[0] = aTeam[0] = '\0';
+		if (WTV_IsPlayerCs(WTV_PlayerCs(victim, base)) && WTV_IsPlayerCs(WTV_PlayerCs(attacker, base)))
+		{
+			Q_strncpyz(vTeam, Info_ValueForKey(WTV_PlayerCs(victim, base), "t"), sizeof(vTeam));
+			Q_strncpyz(aTeam, Info_ValueForKey(WTV_PlayerCs(attacker, base), "t"), sizeof(aTeam));
+		}
+		if (vTeam[0] && !strcmp(vTeam, aTeam))
+		{
+			Q_strcat(line, sizeof(line), ",\"team_kill\":true");
+		}
 	}
 	if (weap)
 	{
@@ -1696,16 +2243,18 @@ static void WTV_EmitKill(int victim, int attacker, int mod, int base)
  * console) right after it. A type is taken after WTV_OBIT_LEARN_HITS such
  * deaths with few misses (victim seen alive after the event, or nothing at all
  * within WTV_OBIT_WINDOW_MS) and at least one victim outside slot 0 (many
- * events leave otherEntityNum at 0); a learned type that keeps missing is dropped and
+ * events leave otherEntityNum at 0), and only with a lead of at least one net
+ * hit over every other type; a learned type that keeps missing is dropped and
  * learned again. cl_wtvObitType > 0 forces a type, -1 always
  * learns (also on legacy/TC:E).
  */
 #define WTV_OBIT_TCE        137
-#define WTV_OBIT_LEARN_HITS 2
+#define WTV_OBIT_LEARN_HITS 3
 #define WTV_OBIT_TYPE_MIN   32   /* freestanding events start at ET_EVENTS (61/62 in SDK mods) */
 #define WTV_OBIT_TYPE_MAX   255  /* eType travels in 8 bits */
 #define WTV_OBIT_MAX_CANDS  32
 #define WTV_OBIT_WINDOW_MS  1500 /* the cgame prints once it renders a frame */
+#define WTV_BASE_UNSET      (-2) /* player base not computed yet this snapshot */
 
 typedef struct
 {
@@ -1906,7 +2455,7 @@ static int WTV_ObituaryType(void)
  * @brief One snapshot of learning: note who just died, match earlier
  *        candidates, take new event entities as candidates, lock a type.
  */
-static void WTV_ObitLearn(const qboolean *isNewEvent, int base)
+static void WTV_ObitLearn(const qboolean *isNewEvent, int *base)
 {
 	signed char cur[MAX_CLIENTS];
 	int         i, j;
@@ -1943,15 +2492,23 @@ static void WTV_ObitLearn(const qboolean *isNewEvent, int base)
 		wtv_obitDead[i] = cur[i];
 	}
 
-	/* earlier candidates: the victim died around the event or its name was
-	 * printed -> hit; seen alive a snapshot later, or nothing within the
+	/* earlier candidates: seen alive a snapshot later -> miss (checked
+	 * first: a real obituary's victim is never alive right after it, but
+	 * EV_BULLET_HIT_FLESH of the killing shot carries the SHOOTER in
+	 * otherEntityNum, enemy_territory_gpl src/game/g_weapon.c L3346-3398,
+	 * and the shooter's name is in the obituary line); the victim died
+	 * around the event or its name was printed -> hit; nothing within the
 	 * window -> miss */
 	for (i = 0, j = 0; i < wtv_obitNumCands; i++)
 	{
 		wtvObitCand_t *c    = &wtv_obitCands[i];
 		int           died  = wtv_obitDiedAt[c->victim];
 
-		if (c->named || (cur[c->victim] == 1 && died >= c->seq - 1 && died <= wtv_obitSeq))
+		if (cur[c->victim] == 0 && wtv_obitSeq > c->seq)
+		{
+			wtv_obitMiss[c->type]++;
+		}
+		else if (c->named || (cur[c->victim] == 1 && died >= c->seq - 1 && died <= wtv_obitSeq))
 		{
 			wtv_obitHits[c->type]++;
 			if (c->victim != 0)
@@ -1959,7 +2516,7 @@ static void WTV_ObitLearn(const qboolean *isNewEvent, int base)
 				wtv_obitOther[c->type] = qtrue;
 			}
 		}
-		else if ((cur[c->victim] == 0 && wtv_obitSeq > c->seq) || cls.realtime - c->time > WTV_OBIT_WINDOW_MS)
+		else if (cls.realtime - c->time > WTV_OBIT_WINDOW_MS)
 		{
 			wtv_obitMiss[c->type]++;
 		}
@@ -1983,9 +2540,13 @@ static void WTV_ObitLearn(const qboolean *isNewEvent, int base)
 		{
 			continue;
 		}
-		if (!(es->otherEntityNum2 >= 0 && es->otherEntityNum2 < MAX_CLIENTS) && es->otherEntityNum2 < ENTITYNUM_WORLD)
+		if (!(es->otherEntityNum2 >= 0 && es->otherEntityNum2 < MAX_CLIENTS) && es->otherEntityNum2 != ENTITYNUM_WORLD)
 		{
-			continue; /* attacker is a client or the world */
+			/* attacker is a client or the world: player_die turns every
+			 * other killer into ENTITYNUM_WORLD (enemy_territory_gpl
+			 * src/game/g_combat.c L479-510); EV_BULLET_HIT_WALL leaves
+			 * ENTITYNUM_NONE there (g_weapon.c L3394-3398) */
+			continue;
 		}
 		if (es->eventParm < 0 || es->eventParm > 255 || wtv_obitNumCands >= WTV_OBIT_MAX_CANDS)
 		{
@@ -1994,7 +2555,11 @@ static void WTV_ObitLearn(const qboolean *isNewEvent, int base)
 		{
 			wtvObitCand_t *c = &wtv_obitCands[wtv_obitNumCands];
 
-			WTV_ResolveClientName(es->otherEntityNum, base, c->name, sizeof(c->name));
+			if (*base == WTV_BASE_UNSET)
+			{
+				*base = WTV_PlayerCsBase(); /* only once a candidate exists */
+			}
+			WTV_ResolveClientName(es->otherEntityNum, *base, c->name, sizeof(c->name));
 			Q_CleanStr(c->name);
 			if (!c->name[0])
 			{
@@ -2023,17 +2588,35 @@ static void WTV_ObitLearn(const qboolean *isNewEvent, int base)
 		return;
 	}
 	{
-		int best = 0;
+		int best = 0, bestNet = 0, runnerNet = 0;
 
 		for (i = WTV_OBIT_TYPE_MIN; i <= WTV_OBIT_TYPE_MAX; i++)
 		{
+			int net = wtv_obitHits[i] - wtv_obitMiss[i];
+
 			/* a hit on another slot than 0 is needed: many events leave
 			 * otherEntityNum at 0, which looks like a victim in slot 0 */
-			if (wtv_obitHits[i] >= WTV_OBIT_LEARN_HITS && wtv_obitMiss[i] * 3 < wtv_obitHits[i] && wtv_obitOther[i]
-			    && (!best || wtv_obitHits[i] - wtv_obitMiss[i] > wtv_obitHits[best] - wtv_obitMiss[best]))
+			if (!wtv_obitHits[i] || wtv_obitMiss[i] * 3 >= wtv_obitHits[i] || !wtv_obitOther[i])
 			{
-				best = i;
+				continue;
 			}
+			if (!best || net > bestNet)
+			{
+				runnerNet = best ? bestNet : runnerNet;
+				best      = i;
+				bestNet   = net;
+			}
+			else if (net > runnerNet)
+			{
+				runnerNet = net;
+			}
+		}
+		/* never on a tie: one-shot kills give the killing bullet's
+		 * HIT_FLESH as many hits as the obituary while the shooter is out
+		 * of view; keep learning until one type leads */
+		if (best && (wtv_obitHits[best] < WTV_OBIT_LEARN_HITS || bestNet - runnerNet < 1))
+		{
+			best = 0;
 		}
 		if (best)
 		{
@@ -2106,10 +2689,10 @@ void CL_WtvControl_OnSnapshot(void)
 	Com_Memcpy(wtv_obitEvType, evType, sizeof(wtv_obitEvType));
 
 	wtv_obitSeq++;
-	base = WTV_PlayerCsBase();
+	base = WTV_BASE_UNSET; /* computed only once an obituary needs a name */
 	if (!WTV_ObitKnownType() || wtv_obitLearned)
 	{
-		WTV_ObitLearn(isNew, base);
+		WTV_ObitLearn(isNew, &base);
 	}
 
 	Com_Memset(seen, 0, sizeof(seen));
@@ -2141,6 +2724,10 @@ void CL_WtvControl_OnSnapshot(void)
 		if (!wtv_obitFired[num])
 		{
 			wtv_obitFired[num] = qtrue;
+			if (base == WTV_BASE_UNSET)
+			{
+				base = WTV_PlayerCsBase();
+			}
 			WTV_EmitKill(es->otherEntityNum, es->otherEntityNum2, es->eventParm, base);
 		}
 	}
@@ -2691,6 +3278,18 @@ static void WTV_DemoFrame(void)
 	if (!wtv_demoRecording)
 	{
 		WTV_DemoStartSegment();
+		return;
+	}
+
+	/* stopped from outside: a mod with cg_autoAction & AA_DEMORECORD sends
+	 * "stoprecord" 5 s into intermission without asking who records
+	 * (etlegacy src/cgame/cg_draw.c CG_DrawIntermission L4150-4200, the same
+	 * in the 2.60 SDK mods and RtcwPro) -> announce the stop now and go on
+	 * with the next segment */
+	if (!clc.demo.recording)
+	{
+		Com_DPrintf("wtv demo: %s was stopped from outside, starting the next segment\n", wtv_demoFile);
+		WTV_DemoRoll();
 		return;
 	}
 

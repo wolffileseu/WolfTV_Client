@@ -31,7 +31,8 @@
 /**
  * @file cl_wtvdirector.c
  * @brief Wolffiles TV fallback director. Keeps the spectator stream alive
- *        when no agent is attached: joins spectator team once per map and
+ *        when no agent is attached: joins spectator team once per map,
+ *        follows a player 3 s later (again every 5 s while in free cam) and
  *        rotates through players via "follownext" on a jittered interval.
  *
  * Only active when cl_wtvFallback is 1 AND no agent has been seen for at
@@ -46,6 +47,8 @@
 #define WTV_DIRECTOR_TEAM_MS  5000      /* wait 5s after entering the map before "team s" */
 #define WTV_DIRECTOR_MIN_S    120       /* default follownext cadence lower bound */
 #define WTV_DIRECTOR_MAX_S    300       /* default follownext cadence upper bound */
+#define WTV_DIRECTOR_FIRST_MS 3000      /* first follownext this long after "team s" */
+#define WTV_DIRECTOR_RETRY_MS 5000      /* follownext again while in free cam */
 
 static cvar_t *cl_wtvFallback = NULL;
 static cvar_t *cl_wtvFbMin    = NULL;
@@ -57,6 +60,7 @@ static int      wtvDir_mapEnteredMs = 0; /* timestamp of the most recent CA_ACTI
 static qboolean wtvDir_teamSent     = qfalse;
 static int      wtvDir_nextFollowMs = 0;
 static qboolean wtvDir_wasActive    = qfalse;
+static int      wtvDir_lastFollowMs = 0; /* when follownext was last sent */
 
 static void WTV_DirectorReset(void)
 {
@@ -64,6 +68,7 @@ static void WTV_DirectorReset(void)
 	wtvDir_teamSent     = qfalse;
 	wtvDir_nextFollowMs = 0;
 	wtvDir_wasActive    = qfalse;
+	wtvDir_lastFollowMs = 0;
 }
 
 static int WTV_DirectorNextCadenceMs(void)
@@ -155,15 +160,31 @@ void CL_WtvDirector_Frame(void)
 	{
 		CL_AddReliableCommand("team s");
 		wtvDir_teamSent     = qtrue;
-		wtvDir_nextFollowMs = now + WTV_DirectorNextCadenceMs();
+		wtvDir_nextFollowMs = now + WTV_DIRECTOR_FIRST_MS;
+		wtvDir_lastFollowMs = now;
 		Com_DPrintf("WTV: fallback director spectating\n");
 		return;
 	}
 
-	if (wtvDir_teamSent && now >= wtvDir_nextFollowMs)
+	if (wtvDir_teamSent)
 	{
-		CL_AddReliableCommand("follownext");
-		wtvDir_nextFollowMs = now + WTV_DirectorNextCadenceMs();
-		Com_DPrintf("WTV: fallback director follownext\n");
+		/* "team s" leaves a free spectator, and the mods drop a follower back
+		 * to free cam when the followed player leaves or goes to spectator
+		 * (enemy_territory_gpl src/game/g_active.c L1497-1603
+		 * SpectatorClientEndFrame). So follow someone again within seconds
+		 * while floating free (a free spectator is PM_SPECTATOR without
+		 * PMF_FOLLOW; intermission is PM_INTERMISSION); follownext does
+		 * nothing when nobody can be followed. The long cadence only rotates
+		 * between players. */
+		qboolean freeCam = (qboolean)(cl.snap.valid && cl.snap.ps.pm_type == PM_SPECTATOR
+		                              && !(cl.snap.ps.pm_flags & PMF_FOLLOW));
+
+		if (now >= wtvDir_nextFollowMs || (freeCam && now - wtvDir_lastFollowMs >= WTV_DIRECTOR_RETRY_MS))
+		{
+			CL_AddReliableCommand("follownext");
+			wtvDir_nextFollowMs = now + WTV_DirectorNextCadenceMs();
+			wtvDir_lastFollowMs = now;
+			Com_DPrintf("WTV: fallback director follownext\n");
+		}
 	}
 }

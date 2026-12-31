@@ -29,6 +29,7 @@
 #define WTVH_MAX_DRAWS  4096
 #define WTVH_FONT_SLOTS 8192    // power of two
 #define WTVH_MAX_CHARSETS 8
+#define WTVH_MAX_SEGS   8       // segment starts remembered per run
 
 typedef struct
 {
@@ -38,6 +39,7 @@ typedef struct
 	float x, y, w, h, s1, t1, s2, t2;
 	qhandle_t shader;
 	int ch;          // recognised character, -1 = not a glyph
+	qboolean charset;   // a glyph of a 16x16 charset grid (one size per string)
 	qboolean drop;
 } wtvhDraw_t;
 
@@ -147,6 +149,21 @@ void CL_WtvHud_NoteFont(const void *fontPtr)
 			}
 		}
 	}
+}
+
+/** Whether a shader is one of the 16x16 charsets. */
+static qboolean WtvHud_IsCharset(qhandle_t shader)
+{
+	int i;
+
+	for (i = 0; i < wtvhNumCharsets; i++)
+	{
+		if (wtvhCharsets[i] == shader)
+		{
+			return qtrue;
+		}
+	}
+	return qfalse;
 }
 
 /** The character a stretch pic draws, or -1. */
@@ -287,6 +304,10 @@ static int WtvHud_Run(int start)
 	int   pch = -1;
 	float minX, maxX, minY, maxY, gap;
 	qboolean runOnly = qfalse;
+	float segX[WTVH_MAX_SEGS];  // where the run's segments start (the run, each gap)
+	int   numSegs = 1;
+
+	segX[0] = wtvhDraws[start].x;
 
 	for (i = start; i < wtvhCount; i++)
 	{
@@ -309,6 +330,15 @@ static int WtvHud_Run(int start)
 		{
 			break;
 		}
+		// one charset string has one glyph size: another size is another
+		// string at about the same height (ET 2.60/ETPro draw the 12x18 warmup
+		// countdown at y 120 right after the 8x16 follow line at y 118,
+		// enemy_territory_gpl src/cgame/cg_draw.c CG_Draw2D L4377-4482).
+		// Font glyphs differ in height per letter, so they are not checked.
+		if (d->charset && wtvhDraws[start].charset && fabsf(d->h - h0) > h0 * 0.1f)
+		{
+			break;
+		}
 		if (len && pch >= 0)
 		{
 			if (d->ch == pch && fabsf(d->x - px) < pw * 0.5f)
@@ -318,14 +348,34 @@ static int WtvHud_Run(int start)
 			}
 			if (d->x < px - pw * 0.5f)
 			{
+				// a second pass over the line (text after its shadow) starts
+				// where a segment of the first pass started; a jump back to
+				// anywhere else is another string
+				float tol = MAX(pw * 1.5f, h0);
+				int   k;
+
+				for (k = 0; k < numSegs && fabsf(d->x - segX[k]) > tol; k++)
+				{
+				}
+				if (k == numSegs)
+				{
+					break;
+				}
 				if (len < (int)sizeof(text) - 1)
 				{
-					text[len++] = '\n';     // a second pass over the line
+					text[len++] = '\n';
 				}
 			}
-			else if (d->x - (px + pw) > pw * 0.45f && text[len - 1] != ' ' && len < (int)sizeof(text) - 1)
+			else if (d->x - (px + pw) > pw * 0.45f)
 			{
-				text[len++] = ' ';          // spaces are not drawn
+				if (numSegs < WTVH_MAX_SEGS)
+				{
+					segX[numSegs++] = d->x;
+				}
+				if (text[len - 1] != ' ' && len < (int)sizeof(text) - 1)
+				{
+					text[len++] = ' ';      // spaces are not drawn
+				}
 			}
 		}
 		if (len < (int)sizeof(text) - 1)
@@ -462,9 +512,41 @@ static int WtvHud_Run(int start)
 		{
 			break;
 		}
+		// text that starts back inside the line's span, or a charset string
+		// of another size, is another string (the warmup countdown); the
+		// half width spare lets a per-glyph shadow (ET:Legacy fonts) through
+		if (d->ch >= 0 && (d->x < maxX - pw * 1.5f
+		                   || (d->charset && wtvhDraws[start].charset && fabsf(d->h - h0) > h0 * 0.1f)))
+		{
+			break;
+		}
 		d->drop = qtrue;
 		maxX    = MAX(maxX, d->x + d->w);
 		end     = i + 1;
+	}
+	// the icons drawn just after it right above the line's start: ETPro
+	// draws the followed player's team flag at (8,102,18x11) after the
+	// "Following" text at y 118 (re_etpro_326 cgame/CG_DrawFollow.c
+	// L111-126) -- the same box as above, stop at the first draw outside
+	{
+		float lh = maxY - minY;
+
+		for (i = end; i < wtvhCount; i++)
+		{
+			wtvhDraw_t *d = &wtvhDraws[i];
+
+			if (d->isColor)
+			{
+				continue;
+			}
+			if (d->ch >= 0 || d->y + d->h > minY + 2 || d->y < minY - lh * 2.5f
+			    || d->x + d->w > minX + lh * 4 || d->x < minX - lh)
+			{
+				break;
+			}
+			d->drop = qtrue;
+			end     = i + 1;
+		}
 	}
 	return end;
 }
@@ -532,8 +614,9 @@ void CL_WtvHud_SetColor(const float *rgba)
 	{
 		Vector4Copy(rgba, d->color);
 	}
-	d->drop = qfalse;
-	d->ch   = -1;
+	d->drop    = qfalse;
+	d->ch      = -1;
+	d->charset = qfalse;
 }
 
 void CL_WtvHud_StretchPic(float x, float y, float w, float h, float s1, float t1, float s2, float t2, qhandle_t shader)
@@ -563,4 +646,5 @@ void CL_WtvHud_StretchPic(float x, float y, float w, float h, float s1, float t1
 	d->shader  = shader;
 	d->drop    = qfalse;
 	d->ch      = WtvHud_Glyph(d);
+	d->charset = (qboolean)(d->ch >= 0 && WtvHud_IsCharset(shader));
 }
