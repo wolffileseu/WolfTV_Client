@@ -3588,6 +3588,7 @@ void Com_Frame(void)
 			}
 			else if (
 				com_unfocused->integer
+				&& !Cvar_VariableIntegerValue("cl_wtvStealth")         // Wolffiles TV - a stealth camera is never in front: full frame rate
 				&& !Cvar_VariableString("cl_downloadName")[0]          // don't set different minMsec while downloading
 				&& Cvar_VariableIntegerValue("cl_demorecording") == 0  // don't set different minMsec while recording
 				)

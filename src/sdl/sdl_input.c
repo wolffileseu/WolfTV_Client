@@ -2109,6 +2109,136 @@ static void IN_ProcessEvents(void)
 /**
  * @brief IN_Frame
  */
+#ifdef _WIN32
+/*
+ * Wolffiles TV - stealth mode (cl_wtvStealth 1; Windows, windowed mode only).
+ * Windows does not draw a minimized window, so OBS would get a black picture.
+ * Instead the camera window keeps rendering but stays out of the way:
+ * - no taskbar button (ITaskbarList::DeleteTab; the window stays a normal
+ *   top-level window, so OBS window/game capture still lists it -- OBS skips
+ *   WS_EX_TOOLWINDOW windows, so that style is not used),
+ * - pushed behind every other window once a second,
+ * - restored at once (without taking the focus) if someone minimizes it.
+ * COM is loaded at run time, so the build needs no extra library.
+ */
+static const GUID wtv_CLSID_TaskbarList = { 0x56FDF344, 0xFD6D, 0x11d0, { 0x95, 0x8A, 0x00, 0x60, 0x97, 0xC9, 0xA0, 0x90 } };
+static const GUID wtv_IID_ITaskbarList  = { 0x56FDF342, 0xFD6D, 0x11d0, { 0x95, 0x8A, 0x00, 0x60, 0x97, 0xC9, 0xA0, 0x90 } };
+
+typedef struct wtvTaskbarList_s wtvTaskbarList_t;
+typedef struct
+{
+	HRESULT (STDMETHODCALLTYPE *QueryInterface)(wtvTaskbarList_t *self, const GUID *riid, void **out);
+	ULONG (STDMETHODCALLTYPE *AddRef)(wtvTaskbarList_t *self);
+	ULONG (STDMETHODCALLTYPE *Release)(wtvTaskbarList_t *self);
+	HRESULT (STDMETHODCALLTYPE *HrInit)(wtvTaskbarList_t *self);
+	HRESULT (STDMETHODCALLTYPE *AddTab)(wtvTaskbarList_t *self, HWND hwnd);
+	HRESULT (STDMETHODCALLTYPE *DeleteTab)(wtvTaskbarList_t *self, HWND hwnd);
+	HRESULT (STDMETHODCALLTYPE *ActivateTab)(wtvTaskbarList_t *self, HWND hwnd);
+	HRESULT (STDMETHODCALLTYPE *SetActiveAlt)(wtvTaskbarList_t *self, HWND hwnd);
+} wtvTaskbarListVtbl_t;
+struct wtvTaskbarList_s
+{
+	const wtvTaskbarListVtbl_t *lpVtbl;
+};
+
+typedef HRESULT (WINAPI *wtvCoInit_t)(void *reserved, DWORD coInit);
+typedef HRESULT (WINAPI *wtvCoCreate_t)(const GUID *clsid, void *outer, DWORD ctx, const GUID *iid, void **out);
+
+static wtvTaskbarList_t *IN_WtvTaskbar(void)
+{
+	static wtvTaskbarList_t *tb    = NULL;
+	static qboolean         tried  = qfalse;
+	HMODULE                 ole;
+	wtvCoInit_t             coInit;
+	wtvCoCreate_t           coCreate;
+
+	if (tried)
+	{
+		return tb;
+	}
+	tried = qtrue;
+	ole   = LoadLibraryA("ole32.dll");
+	if (!ole)
+	{
+		return NULL;
+	}
+	coInit   = (wtvCoInit_t)(void *)GetProcAddress(ole, "CoInitializeEx");
+	coCreate = (wtvCoCreate_t)(void *)GetProcAddress(ole, "CoCreateInstance");
+	if (!coInit || !coCreate)
+	{
+		return NULL;
+	}
+	coInit(NULL, 0x2 /* COINIT_APARTMENTTHREADED; S_FALSE / RPC_E_CHANGED_MODE are fine */);
+	if (FAILED(coCreate(&wtv_CLSID_TaskbarList, NULL, 0x1 /* CLSCTX_INPROC_SERVER */, &wtv_IID_ITaskbarList, (void **)&tb)) || !tb)
+	{
+		tb = NULL;
+		return NULL;
+	}
+	if (FAILED(tb->lpVtbl->HrInit(tb)))
+	{
+		tb->lpVtbl->Release(tb);
+		tb = NULL;
+	}
+	return tb;
+}
+
+static void IN_WtvStealthFrame(SDL_Window *win)
+{
+	static cvar_t *stealth = NULL;
+	static HWND   hidden   = NULL; // window whose taskbar button was removed
+	static int    nextMs   = 0;
+	SDL_SysWMinfo    info;
+	HWND             hwnd;
+	wtvTaskbarList_t *tb;
+	int              now;
+
+	if (!stealth)
+	{
+		stealth = Cvar_Get("cl_wtvStealth", "0", CVAR_ARCHIVE);
+	}
+	if (!win)
+	{
+		return;
+	}
+	now = Sys_Milliseconds();
+	if (now - nextMs < 0)
+	{
+		return;
+	}
+	nextMs = now + 1000;
+
+	SDL_VERSION(&info.version);
+	if (!SDL_GetWindowWMInfo(win, &info) || info.subsystem != SDL_SYSWM_WINDOWS)
+	{
+		return;
+	}
+	hwnd = info.info.win.window;
+
+	if (!stealth->integer || (SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN))
+	{
+		if (hidden == hwnd && (tb = IN_WtvTaskbar()) != NULL)
+		{
+			tb->lpVtbl->AddTab(tb, hwnd);
+		}
+		hidden = NULL;
+		return;
+	}
+
+	if (IsIconic(hwnd))
+	{
+		ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+	}
+	// again every second: an Explorer restart or SDL showing the window again
+	// brings the button back
+	if ((tb = IN_WtvTaskbar()) != NULL)
+	{
+		tb->lpVtbl->DeleteTab(tb, hwnd);
+	}
+	hidden = hwnd;
+	SetWindowPos(hwnd, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+}
+#endif
+
 void IN_Frame(void)
 {
 	// If not DISCONNECTED (main menu), ACTIVE (in game) or CINEMATIC (playing video), we're loading
@@ -2200,6 +2330,9 @@ void IN_Frame(void)
 	}
 
 	IN_ProcessEvents();
+#ifdef _WIN32
+	IN_WtvStealthFrame(mainScreen); // Wolffiles TV
+#endif
 
 #ifndef __ANDROID__
 	IN_WtvMouseFrame(); // Wolffiles TV

@@ -103,6 +103,7 @@ All WolfTV settings start with `cl_wtv`. Normal players never need to change the
 | `cl_wtvBranding` | `1` | WolfTV overlay on the connect and loading screens. |
 | `cl_wtvEtkey` | *(empty)* | Own etkey file (e.g. `etkey-a2`, command line only), so several WolfTV clients can share one folder on the same server — used for the agent's camera angles. |
 | `cl_wtvHideSpecText` | `1` | Hides the mod's spectator lines ("Following ...", "Deploying in ...", "Press L to open Limbo Menu ...", "SPECTATOR", "Cannot vote as Spectator"; on TC:E "Spectating", "Press L to open Deploy Menu") in the picture; the stream overlay shows the player on air. Works for any mod; `2` logs what the filter reads. |
+| `cl_wtvStealth` | `0` | Windows, windowed: `1` keeps the camera window out of the way while OBS still captures it -- no taskbar button, always behind other windows, restored at once when minimized (a minimized window is not drawn, OBS would show black), full frame rate without focus. Capture with Window Capture "Windows 10 (1903 and up)" or Game Capture. Since 1.7.5. |
 | `cl_wtvObitType` | `0` | Event type of kill messages (obituaries). `0` = automatic: known for the ET:Legacy mod and TrueCombat:Elite, learned on every other mod (after three deaths, with a clear lead over every other event type). A number forces a type, `-1` always learns. |
 | `cl_wtvObitLearned` | `""` | Kill event types the camera has learned, per mod (`gamename:type`, e.g. `nq:123`); kept across restarts. Clear it to learn again. |
 | `in_wtvMouseMode` | `2` | Menu mouse: `2` automatic, `1` always absolute, `0` stock. |
@@ -142,7 +143,7 @@ below. The `wtv:` commits are the WolfTV changes. Everything else is upstream ET
 <summary><b>For developers: what differs from upstream ET: Legacy</b></summary>
 
 * The client binary is **`wolftv` / `wolftv.exe`** (upstream: `etl` / `etl.exe`). The window title is
-  "WolfTV", and the banner/console show `WolfTV 1.7.4 (based on ET:Legacy, GPLv3)`.
+  "WolfTV", and the banner/console show `WolfTV 1.7.5 (based on ET:Legacy, GPLv3)`.
 * Engine contracts are unchanged: `etmain`, `legacy` and other `fs_game` dirs, pk3 names, cvar names
   and the homepath still use the ET: Legacy names. Servers see the client as `WolfTV <ver> <platform> <date>`
   (`cl_wtvIdentity 0` restores the upstream `ET Legacy ...` identity).

@@ -1,0 +1,6 @@
+^dWolfTV 1.7.5
+
+* Stealth mode for Windows: cl_wtvStealth 1 keeps
+  the camera window out of the way (no taskbar
+  button, always behind, never stays minimized)
+  while OBS still captures every frame
